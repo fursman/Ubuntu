@@ -2,9 +2,8 @@
 -- Hyprland Configuration — Deluxe Edition
 -- ============================================================================
 --
--- Lua config. Hyprland 0.55 deprecated the hyprlang `.conf` format and 0.57
--- removes it; when both files exist this one wins, so the old hyprland.conf is
--- kept alongside purely as a rollback (delete this file and it takes over).
+-- Lua config: the only format Hyprland reads since 0.57. Every machine is kept
+-- on the current release, so nothing here caters for older ones.
 --
 -- Reference: /usr/share/hypr/hyprland.lua (shipped by the package) and
 -- /usr/share/hypr/stubs/hl.meta.lua (the API stubs).

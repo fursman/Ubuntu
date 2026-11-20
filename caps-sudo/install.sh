@@ -115,5 +115,5 @@ echo "     - a terminal appears asking for your password  -> arms (LED lights)"
 echo "     - tap again                                    -> disarms instantly (LED off)"
 echo ">> check whether YOUR keyboard's CapsLock LED works:  sudo caps-sudo led-test"
 echo ">> verify the LED responds:  sudo /usr/local/sbin/caps-sudo arm-commit; sleep 2; sudo /usr/local/sbin/caps-sudo disarm"
-echo ">> optional: float the prompt window in hyprland.conf:"
-echo "     windowrulev2 = float, class:^(caps-sudo-auth)$"
+echo ">> optional: float the prompt window, in ~/.config/hypr/local.lua:"
+echo '     hl.window_rule({ name = "caps-sudo-auth", match = { class = "^(caps-sudo-auth)$" }, float = true })'

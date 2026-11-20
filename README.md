@@ -103,7 +103,7 @@ the missing work, so re-running is fast and quiet.
 6. **Fonts** -- JetBrainsMono Nerd Font v3.4.0
 7. **GTK/icon theme** -- Dracula (other themes use Ubuntu's own Yaru accents)
 8. **Config files** -- dotfiles, Hyprland toggles, the menu, and a
-   machine-local `env-local.conf` holding GPU-specific environment
+   machine-local `env-local.lua` holding GPU-specific environment
 9. **Helper scripts + session wiring** -- `~/.local/bin` scripts (and a
    `~/.bashrc` line putting that directory on PATH, which Hyprland, never
    reading `~/.profile`, leaves off), then the theme is rendered into every app
@@ -415,7 +415,6 @@ Weather comes from wttr.in, which guesses the place from your IP. Pin one with
 ├── configs/
 │   ├── theme/templates/*.tpl      # Every themed file: palette.css, kitty, rofi, hypr, btop, ...
 │   ├── hypr/hyprland.lua          # Compositor (loads env-local, polkit-local, theme, state, local)
-│   ├── hypr/hyprland.conf         # Old hyprlang config, rollback only (not updated)
 │   ├── hypr/toggles/*.lua         # Optional looks, switched with hypr-toggle
 │   ├── hypr/{hypridle,hyprlock}.conf   # hypridle's delays: ~/.config/hypr/idle-local.conf
 │   ├── desktop-menu/menu.json     # The system menu's tree
@@ -501,8 +500,8 @@ stylesheets by that scale.
 
 ## NVIDIA & Multi-GPU
 
-`setup.sh` writes `~/.config/hypr/env-local.conf` with the environment your GPU
-needs, and never overwrites it on a plain config redeploy:
+`setup.sh` writes `~/.config/hypr/env-local.lua` with the environment your GPU
+needs, worked out from the hardware on every run:
 
 - `GBM_BACKEND=nvidia-drm`
 - `__GLX_VENDOR_LIBRARY_NAME=nvidia`
@@ -530,7 +529,8 @@ Two details worth knowing, both learned the hard way:
   images to `~/Pictures/Wallpapers` (used when the theme ships none)
 - **Menu**: `~/.config/desktop-menu/local.json` (never overwritten)
 - **Machine-local Hyprland**: `~/.config/hypr/local.lua` (never overwritten)
-- **GPU config**: `~/.config/hypr/env-local.conf` (never overwritten by redeploys)
+- **GPU config**: `~/.config/hypr/env-local.lua` is generated on every run; put
+  your own environment settings in `local.lua`
 - **Idle delays**: `~/.config/hypr/idle-local.conf` (created once, never
   overwritten): seconds before the screensaver, before the lock, and before a
   locked screen goes dark (`$blank_locked_after`, 60 unless set there)

@@ -90,8 +90,7 @@ Under Hyprland, `input:follow_mouse = 1` means focusing the picker by
 dispatcher will not stick — move the cursor into it first:
 
 ```bash
-hyprctl dispatch 'hl.dsp.cursor.move({ x = <x>, y = <y> })'   # hyprland.lua
-hyprctl dispatch movecursor <x> <y>                           # hyprland.conf (Hyprland < 0.55)
+hyprctl dispatch 'hl.dsp.cursor.move({ x = <x>, y = <y> })'
 ```
 
 ---

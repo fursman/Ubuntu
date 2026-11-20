@@ -122,8 +122,8 @@ expose the indicator under a different name.
 
 ## Optional: float the prompt window
 
-In `configs/hypr/hyprland.conf`:
+In `~/.config/hypr/local.lua`:
 
-```
-windowrulev2 = float, class:^(caps-sudo-auth)$
+```lua
+hl.window_rule({ name = "caps-sudo-auth", match = { class = "^(caps-sudo-auth)$" }, float = true })
 ```

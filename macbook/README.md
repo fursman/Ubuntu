@@ -143,7 +143,7 @@ working, a tap that lands during a pause is still a click. Two settings make the
 damage smaller:
 
 - **`tap-and-drag`** turns a stray tap into a *drag*, which scrambles text rather
-  than just moving the cursor. `configs/hypr/hyprland.conf` enables it in the
+  than just moving the cursor. `configs/hypr/hyprland.lua` enables it in the
   `touchpad` block; set it to `false` on this hardware.
 - **`tap-to-click`** off entirely is the belt-and-braces answer. The Force Touch
   trackpad has an excellent physical click, and a resting palm cannot trigger it.
