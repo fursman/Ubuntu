@@ -6,6 +6,8 @@
 # asks GitHub for the latest release of every installed Craft package, fetches
 # the newer .debs, checks them against the release's SHA256SUMS.txt, and
 # installs them with apt, so dpkg still owns them and they uninstall cleanly.
+# The checksum line is matched on the whole file name: releases also list a
+# detached signature (<deb>.asc), which a substring match picked up as well.
 #
 #   craft-update            check, fetch, install (sudo for the install only)
 #   craft-update check      installed vs latest, one line per app
@@ -64,7 +66,7 @@ fetch() {
         echo "$pkg $ver -> $l: fetching $deb"
         curl -fL --max-time 1800 --progress-bar -o "$CACHE/$deb" "$base/$deb" \
             && curl -fsSL --max-time 60 -o "$CACHE/$pkg-SHA256SUMS.txt" "$base/SHA256SUMS.txt" \
-            && (cd "$CACHE" && grep -F " $deb" "$pkg-SHA256SUMS.txt" | sha256sum -c --quiet -) \
+            && (cd "$CACHE" && awk -v f="$deb" '$2 == f || $2 == "*" f' "$pkg-SHA256SUMS.txt" | grep . | sha256sum -c --quiet -) \
             && touch "$CACHE/$deb.ok" \
             || { echo "craft-update: $pkg: download or checksum failed" >&2; rm -f "$CACHE/$deb" "$CACHE/$deb.ok"; }
     done < <(pending)
