@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# MacBook Pro hardware quirks. Three independent fixes, see README.md for the
+# MacBook Pro hardware quirks. Four independent fixes, see README.md for the
 # evidence behind each:
 #
 #   audio  Cirrus CS8409 codec: never let PipeWire suspend the analog device,
@@ -10,14 +10,19 @@
 #   power  No sleep mode on this hardware resumes. The lid does a clean
 #          shutdown instead, and the sleep targets are masked so nothing else
 #          can try.
+#   bluetooth  Wi-Fi and Bluetooth share one Broadcom chip and their drivers
+#          start at the same moment; when the Wi-Fi driver's chip reset lands
+#          inside Bluetooth's power-up, Bluetooth is gone until a reboot. Wi-Fi
+#          loads first, and a boot-time check restarts Bluetooth if it still
+#          got no answer.
 #
 # Only the audio fix can be per-user. libinput reads exactly one local file and
-# systemd config is system-wide, so input and power always need root.
+# systemd and modprobe config are system-wide, so the others always need root.
 #
 #     ./install.sh                 audio fix for this user (~/.config/wireplumber)
-#     sudo ./install.sh --system   all three, system-wide
+#     sudo ./install.sh --system   all four, system-wide
 #     ./install.sh --remove        undo (same scope rules)
-#     --audio / --input / --power  do only the named ones
+#     --audio / --input / --power / --bluetooth   do only the named ones
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -28,7 +33,7 @@ MARK_BEGIN="# >>> fursman/Ubuntu macbook: applespi keyboard integration >>>"
 MARK_END="# <<< fursman/Ubuntu macbook: applespi keyboard integration <<<"
 
 SCOPE=user; REMOVE=0; PICKED=0
-DO_AUDIO=0; DO_INPUT=0; DO_POWER=0
+DO_AUDIO=0; DO_INPUT=0; DO_POWER=0; DO_BLUETOOTH=0
 for a in "$@"; do
   case "$a" in
     --system) SCOPE=system ;;
@@ -37,12 +42,13 @@ for a in "$@"; do
     --audio)  DO_AUDIO=1; PICKED=1 ;;
     --input)  DO_INPUT=1; PICKED=1 ;;
     --power)  DO_POWER=1; PICKED=1 ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    --bluetooth) DO_BLUETOOTH=1; PICKED=1 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
 # Naming none of them means all of them.
-if [ "$PICKED" = 0 ]; then DO_AUDIO=1; DO_INPUT=1; DO_POWER=1; fi
+if [ "$PICKED" = 0 ]; then DO_AUDIO=1; DO_INPUT=1; DO_POWER=1; DO_BLUETOOTH=1; fi
 
 if [ "$SCOPE" = system ]; then
   [ "$EUID" -eq 0 ] || { echo "--system needs root: sudo ./install.sh --system" >&2; exit 1; }
@@ -214,7 +220,43 @@ power() {
   echo ">> reboot for the logind change to take effect"
 }
 
+# ------------------------------------------------------------ bluetooth ----
+BT_MODPROBE=/etc/modprobe.d/50-bluetooth-after-wifi.conf
+BT_SCRIPT=/usr/local/sbin/macbook-bluetooth-retry
+BT_UNIT=macbook-bluetooth-retry.service
+
+bluetooth() {
+  if [ "$EUID" -ne 0 ]; then
+    echo "!! the bluetooth fix needs root (modprobe and systemd config are system-wide)"
+    echo "   run: sudo $0 --system --bluetooth"
+    return 0
+  fi
+
+  if [ "$REMOVE" = 1 ]; then
+    systemctl disable --now "$BT_UNIT" >/dev/null 2>&1 || true
+    rm -f "$BT_MODPROBE" "$BT_SCRIPT" "/etc/systemd/system/$BT_UNIT"
+    systemctl daemon-reload
+    echo ">> removed the load-order rule, the retry script and its unit"
+    return 0
+  fi
+
+  if [ ! -d /sys/bus/serial/drivers/hci_uart_bcm ]; then
+    echo "!! no hci_uart_bcm Bluetooth here; installing anyway (the check does nothing without one)"
+  fi
+  install -m 0644 "$DIR/bluetooth/50-bluetooth-after-wifi.conf" "$BT_MODPROBE"
+  install -m 0755 "$DIR/bluetooth/macbook-bluetooth-retry" "$BT_SCRIPT"
+  install -m 0644 "$DIR/bluetooth/$BT_UNIT" "/etc/systemd/system/$BT_UNIT"
+  systemctl daemon-reload
+  # Enabled, not started: the drivers are already loaded, so both halves of
+  # this only mean something from the next boot. Neither module is in the
+  # initramfs, so there is nothing to rebuild.
+  systemctl enable "$BT_UNIT" >/dev/null 2>&1
+  echo ">> installed the load-order rule, the retry script and its unit"
+  echo ">> takes effect from the next boot"
+}
+
 [ "$DO_AUDIO" = 1 ] && audio
 [ "$DO_INPUT" = 1 ] && input
 [ "$DO_POWER" = 1 ] && power
+[ "$DO_BLUETOOTH" = 1 ] && bluetooth
 exit 0

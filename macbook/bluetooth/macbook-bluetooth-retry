@@ -1,0 +1,74 @@
+#!/bin/bash
+# macbook-bluetooth-retry -- start the Bluetooth half of the Broadcom chip
+# again when its first start got no answer.
+#
+# hci_uart_bcm tries exactly once. If the controller stays silent it logs
+# "BCM: Reset failed" and leaves a dead hci0 until the next boot. Unbinding
+# and binding the serial device runs the driver's whole start again, power
+# cycle included (the ACPI BTPD/BTPU methods on a Mac), which is what a reboot
+# was being used for. Evidence in macbook/README.md.
+#
+#   macbook-bluetooth-retry          wait for the verdict, retry if it failed
+#   macbook-bluetooth-retry status   print ok | failed | pending | absent
+set -u
+
+DRV=/sys/bus/serial/drivers/hci_uart_bcm
+TRIES=3
+
+device() { # the serial device bound to the driver, e.g. serial0-0
+    local d
+    for d in "$DRV"/serial*; do [ -e "$d" ] && { basename "$d"; return 0; }; done
+    return 1
+}
+
+# The kernel's last word on this boot: the driver's probe line means a start
+# is under way, "chip id" that the controller answered, "Reset failed" that it
+# did not.
+verdict() {
+    local last
+    last=$(journalctl -k -b -o cat 2>/dev/null \
+        | grep -E 'hci_uart_bcm .*No reset resource|hci[0-9]+: BCM: chip id|hci[0-9]+: BCM: Reset failed' \
+        | tail -n 1)
+    case "$last" in
+        *"chip id"*)      echo ok ;;
+        *"Reset failed"*) echo failed ;;
+        *"No reset"*)     echo pending ;;
+        *)                echo absent ;;
+    esac
+}
+
+settle() { # <seconds>: wait for ok or failed, print whichever state it ended in
+    local v i
+    for ((i = 0; i < $1; i++)); do
+        v=$(verdict)
+        case "$v" in ok|failed) echo "$v"; return ;; esac
+        sleep 1
+    done
+    echo "$v"
+}
+
+if [ "${1:-}" = status ]; then verdict; exit 0; fi
+
+# The driver comes from udev, which may still be loading modules when this
+# starts; a machine without the chip never gets one, and that is not an error.
+v=$(settle 30)
+case "$v" in
+    ok)     echo "Bluetooth controller answered on its first start"; exit 0 ;;
+    absent) echo "no hci_uart_bcm controller on this machine; nothing to do"; exit 0 ;;
+    pending) echo "the driver never reported either way; leaving it alone"; exit 0 ;;
+esac
+
+dev=$(device) || { echo "start failed, but no serial device is bound to hci_uart_bcm" >&2; exit 1; }
+for ((n = 1; n <= TRIES; n++)); do
+    echo "controller did not answer; restarting $dev (attempt $n of $TRIES)"
+    echo "$dev" > "$DRV/unbind" 2>/dev/null
+    sleep 2
+    echo "$dev" > "$DRV/bind" 2>/dev/null
+    sleep 1
+    if [ "$(settle 10)" = ok ]; then
+        echo "Bluetooth controller answered after $n restart(s)"
+        exit 0
+    fi
+done
+echo "Bluetooth controller still silent after $TRIES restarts" >&2
+exit 1

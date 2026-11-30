@@ -1,26 +1,26 @@
 # MacBook Pro -- the quirks this machine needs
 
-Three small, hardware-specific fixes for a MacBook Pro running Ubuntu. They are
+Four small, hardware-specific fixes for a MacBook Pro running Ubuntu. They are
 independent, all are inert on other hardware, and the first two are here for the
 same reason: the symptom looked nothing like the cause.
 
-Tested on a **MacBookPro14,1** (2017 13-inch, Kaby Lake), but neither fix is
-tied to that model -- one matches on an audio codec id, the other on an input
-device name.
+Tested on a **MacBookPro14,1** (2017 13-inch, Kaby Lake), but none is tied to
+that model -- one matches on an audio codec id, one on an input device name,
+and the Bluetooth one on the driver the controller is bound to.
 
 ```bash
 ./install.sh                        # audio fix, this user only, no sudo
-sudo ./install.sh --system          # all three, system-wide
+sudo ./install.sh --system          # all four, system-wide
 sudo ./install.sh --system --remove # undo
-sudo ./install.sh --power           # only the named ones
+sudo ./install.sh --system --power  # only the named ones (--audio --input --power --bluetooth)
 ```
 
-The top-level `setup.sh` runs all three on its own when the DMI vendor is
+The top-level `setup.sh` runs all four on its own when the DMI vendor is
 `Apple Inc.`, so a fresh install needs no extra step.
 
 Only the audio fix can be per-user. libinput reads exactly one local file,
-`/etc/libinput/local-overrides.quirks`, and systemd configuration is
-system-wide, so the other two always need root.
+`/etc/libinput/local-overrides.quirks`, and systemd and modprobe configuration
+are system-wide, so the other three always need root.
 
 ---
 
@@ -281,6 +281,81 @@ stays oversized; nothing needs to shrink it, and swap is worth keeping on for
 paging regardless. A dracut `resume` module drop-in in `/etc/dracut.conf.d/` is
 inert once `resume=` is off the kernel command line. Ubuntu's default command
 line carries no `resume=`, so a fresh install has nothing to strip.
+
+---
+
+# 4. Bluetooth is missing on one boot in four
+
+Some boots there is simply no Bluetooth controller: `bluetoothctl list` is
+empty and every desktop says "no adapter found". A reboot usually brings it
+back, which makes it look like flaky hardware. It is a race.
+
+## Why
+
+Wi-Fi and Bluetooth here are two halves of one Broadcom chip (BCM4350), each
+with its own driver, and udev loads the two at the same moment:
+
+- `brcmfmac` (Wi-Fi, PCIe) begins by resetting the chip through its watchdog
+  and sleeping 100 ms (`brcmf_pcie_reset_device`).
+- `hci_uart_bcm` (Bluetooth, serial) begins by cutting power to the Bluetooth
+  half, restoring it through the ACPI `BTPD`/`BTPU` methods, and then sending
+  its first command.
+
+When the reset lands inside that power cycle the Bluetooth half never answers:
+
+```
+Bluetooth: hci0: command 0xfc18 tx timeout
+Bluetooth: hci0: BCM: failed to write update baudrate (-110)
+Bluetooth: hci0: command 0xfc18 tx timeout
+Bluetooth: hci0: BCM: Reset failed (-110)
+```
+
+The driver tries once. After that there is a dead `hci0` until the next boot.
+A good boot shows `failed to write update baudrate (-16)` instead -- the
+controller answering, and refusing a command it does not need -- followed by
+`BCM: chip id 92` and `BCM4350C0`.
+
+Sixty-two boots of this machine's journal, sorted by where brcmfmac's
+`brcmf_fw_alloc_request` line (printed just after the reset) fell relative to
+hci_uart_bcm's probe line:
+
+| Wi-Fi line, relative to the Bluetooth probe | Boots | Bluetooth failed |
+|---|---|---|
+| 50 to 120 ms after (reset inside the power cycle) | 19 | 11 |
+| any other time | 41 | 1 |
+| Wi-Fi itself dead on PCI (`MMIO read failed`), both warm reboots | 2 | 2 |
+
+That is a correlation, measured, with a mechanism that fits the two drivers'
+source; nobody has put a logic analyser on it. The messages `Unexpected number
+of ACPI GPIOs` and `No reset resource` appear on every boot, good or bad, and
+are not part of this: on a Mac the driver uses the ACPI methods instead.
+
+## The fix
+
+Two parts, because the first removes the common case and the second covers
+what is left.
+
+**Load Wi-Fi first.** [`bluetooth/50-bluetooth-after-wifi.conf`](bluetooth/50-bluetooth-after-wifi.conf)
+is one modprobe line, `softdep hci_uart pre: brcmfmac`. The reset is
+synchronous inside brcmfmac's module init, so it is over before the Bluetooth
+driver is loaded at all.
+
+**Try again when it still fails.** [`bluetooth/macbook-bluetooth-retry`](bluetooth/macbook-bluetooth-retry)
+runs once per boot from a systemd unit. It reads the kernel's verdict; on
+`Reset failed` it unbinds and binds the serial device, up to three times,
+which runs the driver's whole start again, power cycle included. It does not
+hold up boot and does nothing on a machine without this driver.
+
+## Verifying
+
+```bash
+/sbin/modprobe --show-depends hci_uart | tail -2   # brcmfmac, then hci_uart
+macbook-bluetooth-retry status                     # ok | failed | pending | absent
+journalctl -b -u macbook-bluetooth-retry           # what it did this boot
+```
+
+Over the following boots, `journalctl -k -b | grep 'Reset failed'` should stay
+empty; if the retry ever had to step in, its journal says so.
 
 ---
 

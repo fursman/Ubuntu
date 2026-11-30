@@ -1,0 +1,12 @@
+[Unit]
+Description=Restart MacBook Bluetooth when its first start got no answer
+Documentation=https://github.com/fursman/Ubuntu/blob/main/macbook/README.md
+After=systemd-udev-trigger.service systemd-journald.service
+
+[Service]
+# exec, not oneshot: the wait for the driver's verdict must not hold up boot.
+Type=exec
+ExecStart=/usr/local/sbin/macbook-bluetooth-retry
+
+[Install]
+WantedBy=multi-user.target
