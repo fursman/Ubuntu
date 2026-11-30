@@ -5,6 +5,13 @@
 #
 # The art is ~/.config/screensaver/banner.txt -- replace it with your own.
 # `toggle` switches the screensaver off/on (a flag file); the lock still comes.
+#
+# A machine can bring a whole screensaver of its own instead: an executable
+# ~/.config/screensaver/saver is started once per panel, with the monitor's
+# name, in place of the terminal and its banner. It should open a window of
+# class "screensaver" (the compositor rule makes that fullscreen), stay in the
+# foreground, and quit on a key press. screensaver-run minds it, so `stop`,
+# the idle daemon and the lock end it the same way as the banner.
 
 FLAG="${XDG_STATE_HOME:-$HOME/.local/state}/desktop/screensaver-off"
 
@@ -21,7 +28,8 @@ case "${1:-start}" in
 esac
 
 [ -f "$FLAG" ] && exit 0
-command -v tte >/dev/null || exit 0
+SAVER="$HOME/.config/screensaver/saver"
+[ -x "$SAVER" ] || command -v tte >/dev/null || exit 0
 pgrep -x screensaver-run >/dev/null && exit 0
 pgrep -x hyprlock >/dev/null && exit 0
 
@@ -33,6 +41,11 @@ hyprctl monitors -j | jq -r '.[] | select(.dpmsStatus) | select(((.make // "") +
 while read -r mon w h; do
     size=$(awk -v w="$w" -v h="$h" 'BEGIN{ s = w / 130; if (h / 22 < s) s = h / 22; printf "%d", (s < 12 ? 12 : s) }')
     hyprctl dispatch "hl.dsp.focus({ monitor = \"$mon\" })" >/dev/null
+    if [ -x "$SAVER" ]; then
+        setsid -f "$HOME/.local/bin/screensaver-run" --saver "$SAVER" "$mon" >/dev/null 2>&1
+        sleep 0.4
+        continue
+    fi
     setsid -f kitty --class screensaver -o font_size="$size" -o background_opacity=1 \
         -o background=#000000 -o cursor_shape=block -o cursor_blink_interval=0 \
         "$HOME/.local/bin/screensaver-run" >/dev/null 2>&1

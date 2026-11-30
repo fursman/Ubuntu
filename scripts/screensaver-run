@@ -1,6 +1,19 @@
 #!/bin/bash
 # The screensaver's terminal: loop random terminaltexteffects over the banner
 # until a key is pressed (or `screensaver stop` / the lock screen ends it).
+#
+#   screensaver-run --saver <program> <monitor>
+# minds a machine's own screensaver instead (see `screensaver`): it runs the
+# program and waits, so that this script's name is still the one thing to
+# look for, or to stop, whichever screensaver is showing.
+if [ "${1:-}" = --saver ]; then
+    "$2" "${3:-}" &
+    pid=$!
+    trap 'kill "$pid" 2>/dev/null; exit 0' INT TERM HUP
+    wait "$pid"
+    exit 0
+fi
+
 ART="$HOME/.config/screensaver/banner.txt"
 [ -f "$ART" ] || ART=<(hostname)
 printf '\033[?25l'                          # hide the cursor
