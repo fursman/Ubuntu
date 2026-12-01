@@ -6,11 +6,29 @@
 # minds a machine's own screensaver instead (see `screensaver`): it runs the
 # program and waits, so that this script's name is still the one thing to
 # look for, or to stop, whichever screensaver is showing.
+#
+# Either way it also watches the pointer, and ends the screensaver when the
+# mouse moves: the idle daemon cannot be relied on for that (see `resume` in
+# `screensaver`).
+moved() {   # true once the pointer has left the place it was resting
+    local now x y
+    now=$(hyprctl cursorpos 2>/dev/null) || return 1
+    x=${now%%,*}; y=${now##*, }
+    [[ $x =~ ^-?[0-9]+$ && $y =~ ^-?[0-9]+$ ]] || return 1
+    if [ "$SECONDS" -lt 3 ] || [ -z "${REST_X:-}" ]; then      # while the window opens, wherever it is is "resting"
+        REST_X=$x; REST_Y=$y; return 1
+    fi
+    [ $(( x > REST_X ? x - REST_X : REST_X - x )) -gt 3 ] || [ $(( y > REST_Y ? y - REST_Y : REST_Y - y )) -gt 3 ]
+}
+
 if [ "${1:-}" = --saver ]; then
     "$2" "${3:-}" &
     pid=$!
     trap 'kill "$pid" 2>/dev/null; exit 0' INT TERM HUP
-    wait "$pid"
+    while kill -0 "$pid" 2>/dev/null; do
+        sleep 0.3
+        moved && { kill "$pid" 2>/dev/null; break; }
+    done
     exit 0
 fi
 
@@ -26,6 +44,10 @@ while :; do
     pid=$!
     while kill -0 $pid 2>/dev/null; do
         read -rsn1 -t 0.2 && { kill $pid; exit 0; }
+        moved && { kill $pid; exit 0; }
     done
-    read -rsn1 -t 3 && exit 0
+    for _ in 1 2 3 4 5 6 7 8 9 10; do                     # three seconds on the finished picture
+        read -rsn1 -t 0.3 && exit 0
+        moved && exit 0
+    done
 done

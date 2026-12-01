@@ -2,7 +2,7 @@
 # The screensaver, shown by hypridle after a couple of idle minutes (the lock
 # and screen-off follow at an hour; both delays are in ~/.config/hypr/
 # idle-local.conf). Any key or mouse movement ends it.
-#   screensaver start | stop | toggle | status
+#   screensaver start | stop | resume | toggle | status
 #
 # What is shown, first that applies:
 #   ~/.config/screensaver/saver   a machine's own: any executable. It is
@@ -18,8 +18,16 @@
 # screensaver-run minds whichever it is, so `stop`, the idle daemon and the
 # lock end them all the same way.
 # `toggle` switches the screensaver off/on (a flag file); the lock still comes.
+#
+# `resume` is what the idle daemon calls when it sees activity. It is `stop`,
+# except in the first seconds after a start: the compositor counts a window
+# opening as activity, the screensaver's own included, so without that pause
+# every screensaver dismissed itself as it appeared. The daemon then believes
+# someone is there and will not report the real thing when it comes, which is
+# why screensaver-run watches the pointer itself. (Keys end it directly.)
 
 FLAG="${XDG_STATE_HOME:-$HOME/.local/state}/desktop/screensaver-off"
+STAMP="${XDG_RUNTIME_DIR:-/tmp}/screensaver.started"
 
 case "${1:-start}" in
     status) [ -f "$FLAG" ] && echo off || echo on; exit 0 ;;
@@ -29,8 +37,13 @@ case "${1:-start}" in
         notify-send -a screensaver -u low -t 2000 -i preferences-desktop-screensaver "Screensaver" "$s"
         exit 0 ;;
     stop) pkill -x screensaver-run; exit 0 ;;
+    resume)
+        if [ -e "$STAMP" ] && [ $(( $(date +%s) - $(stat -c %Y "$STAMP") )) -lt 6 ]; then
+            exit 0
+        fi
+        pkill -x screensaver-run; exit 0 ;;
     start) ;;
-    *) echo "usage: screensaver start|stop|toggle|status" >&2; exit 1 ;;
+    *) echo "usage: screensaver start|stop|resume|toggle|status" >&2; exit 1 ;;
 esac
 
 [ -f "$FLAG" ] && exit 0
@@ -43,6 +56,7 @@ fi
 [ -x "$SAVER" ] || command -v tte >/dev/null || exit 0
 pgrep -x screensaver-run >/dev/null && exit 0
 pgrep -x hyprlock >/dev/null && exit 0
+touch "$STAMP"
 
 # Font sized to the panel, so the banner fills a similar share of any screen.
 # Real panels only: a headless output (no make or model, e.g. the hidden screen that
