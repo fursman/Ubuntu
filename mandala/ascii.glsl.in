@@ -1,0 +1,108 @@
+// ---- the picture as text -------------------------------------------------
+// Generated with the picture above from ascii.glsl.in. Runs on the finished,
+// full-size image: the screen is cut into character cells, and each cell gets
+// the character whose weight matches the picture there, in the picture's
+// colour.
+
+//!TEXTURE GLYPHS
+//!SIZE $SHEET_W $SHEET_H
+//!FORMAT r8
+//!FILTER LINEAR
+//!BORDER CLAMP
+$SHEET_HEX
+
+//!HOOK OUTPUT
+//!BIND HOOKED
+//!BIND GLYPHS
+//!BIND LETTERS
+//!DESC hypr-mandala as text
+
+// positions in the glyph sheet (character code - 32)
+const int RAMP[$NRAMP] = int[$NRAMP]($RAMP);          // emptiest to fullest
+const int TYPED[$NTYPED] = int[$NTYPED]($TYPED);      // the small line
+const int WORD[$NWORD] = int[$NWORD]($WORD);          // the great word, letter by letter
+const float CUTS[$NCUTS] = float[$NCUTS]($CUTS);      // where each of its letters begins and ends
+
+// Distance to the great word's outline at a point on the screen (0..1), in
+// the picture's units: negative inside a letter. uv is where that point falls
+// in the lettering box.
+float word(vec2 pos, vec2 size, out vec2 uv) {
+    vec2 p = (pos - 0.5) * vec2(size.x / size.y, 1.0) * 2.0 / $ZOOM;
+    uv = p / vec2($TEXT_HALF_W * 2.0, $TEXT_HALF_H * 2.0) + 0.5;
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > $ROW_TOP.y + 0.04) return 1.0;
+    return (0.5 - textureLod(LETTERS, uv, 0.0).r) * $SDF_SPAN;
+}
+
+vec4 hook() {
+    vec2 size = HOOKED_size;
+    vec2 px = HOOKED_pos * size;
+    float cw = max(4.0, floor(size.x / $COLS + 0.5));            // whole pixels, so every character is alike
+    vec2 cell = vec2(cw, cw * 2.0);
+    vec2 count = floor(size / cell);
+    vec2 margin = floor((size - count * cell) * 0.5);
+    vec2 g = (px - margin) / cell;
+    vec2 id = floor(g);
+    if (id.x < 0.0 || id.y < 0.0 || id.x >= count.x || id.y >= count.y)
+        return vec4(0.0, 0.0, 0.0, 1.0);
+    vec2 f = g - id;
+
+    // what the picture is doing in this cell: four samples about its centre
+    vec2 centre = (id + 0.5) * cell + margin;
+    vec3 c = HOOKED_tex((centre + vec2(-0.25, -0.25) * cell) / size).rgb
+           + HOOKED_tex((centre + vec2( 0.25, -0.25) * cell) / size).rgb
+           + HOOKED_tex((centre + vec2(-0.25,  0.25) * cell) / size).rgb
+           + HOOKED_tex((centre + vec2( 0.25,  0.25) * cell) / size).rgb;
+    c *= 0.25;
+    float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float level = pow(clamp(lum * $GAIN, 0.0, 1.0), 0.9);
+    int gi = RAMP[int(level * float($NRAMP - 1) + 0.5)];
+
+    // Colour: thin strokes take most of a cell's light away, so the character
+    // is drawn in the picture's hue at near full strength. DETAIL lets the
+    // picture's own pixels show through the strokes.
+    vec3 tone = mix(c, HOOKED_tex(HOOKED_pos).rgb, $DETAIL);
+    vec3 vivid = tone / max(max(tone.r, max(tone.g, tone.b)), 0.02);
+    vec3 ink_col = vivid * (0.70 + 0.30 * level);
+    vec3 back = c * $BACKGROUND;
+
+    // the small line, typed into the grid two rows under the great word
+    float row = floor(($WORD_FOOT * size.y - margin.y) / cell.y) + 2.0;
+    float k = id.x - floor((count.x - float($NTYPED)) * 0.5);
+    if (id.y == row && k >= -2.0 && k < float($NTYPED) + 2.0) {
+        gi = (k >= 0.0 && k < float($NTYPED)) ? TYPED[int(k)] : 0;
+        ink_col = mix(vec3(1.0), vivid, 0.25);
+        back = c * 0.03;
+    }
+
+    // The great word is set by this pass itself, so that it stays sharp:
+    // each giant letter is built from its own small letter, and the cells
+    // just outside it are cleared so nothing crowds it.
+    vec2 uv, uvn;
+    float td = word(centre / size, size, uv);
+    float inside = step(word((centre + vec2(-0.25, -0.25) * cell) / size, size, uvn), 0.0)
+                 + step(word((centre + vec2( 0.25, -0.25) * cell) / size, size, uvn), 0.0)
+                 + step(word((centre + vec2(-0.25,  0.25) * cell) / size, size, uvn), 0.0)
+                 + step(word((centre + vec2( 0.25,  0.25) * cell) / size, size, uvn), 0.0);
+    if (inside >= 2.0) {
+        int letter = 0;
+        for (int i = 1; i < $NWORD; i++) if (uv.x >= CUTS[i]) letter = i;
+        gi = WORD[letter];
+        float v = clamp((uv.y - $ROW_TOP.x) / ($ROW_TOP.y - $ROW_TOP.x), 0.0, 1.0);
+        ink_col = mix(vec3(1.0), vivid, 0.15 + 0.55 * v);        // white at the head, the picture's colour at the foot
+        back = c * 0.10;
+    } else {
+        // clear a cell or so all round the letters, and the gaps inside them
+        float nearby = td;
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -2; dx <= 2; dx++)
+                nearby = min(nearby, word((centre + vec2(float(dx), float(dy)) * cell) / size, size, uvn));
+        if (nearby < $SDF_SPAN * 0.40) {
+            gi = 0;
+            back = c * 0.04;
+        }
+    }
+
+    vec2 guv = vec2((float(gi) + clamp(f.x, 0.03, 0.97)) / float($NGLYPH), f.y);
+    float ink = textureLod(GLYPHS, guv, 0.0).r;
+    return vec4(mix(back, ink_col, ink), 1.0);
+}

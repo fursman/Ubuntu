@@ -198,10 +198,12 @@ done
 # -- What the menu, bar and capture tools call --
 #   tesseract-ocr: copy text off the screen   zbar-tools: read QR codes
 #   qrencode: share Wi-Fi as a QR code        rofimoji: emoji picker
-#   python3-terminaltexteffects: screensaver  ncal: the bar's calendar
+#   python3-terminaltexteffects: the banner screensaver
+#   python3-numpy: builds the mandala screensaver (with mpv, imagemagick below)
+#   ncal: the bar's calendar
 #   power-profiles-daemon: power profiles (bar, menu, laptop AC/battery)
 apt_need jq tesseract-ocr zbar-tools qrencode rofimoji ncal \
-         python3-terminaltexteffects power-profiles-daemon
+         python3-terminaltexteffects python3-numpy power-profiles-daemon
 
 # -- Desktop services and apps --
 apt_need thunar thunar-volman tumbler pavucontrol \
@@ -485,6 +487,26 @@ for f in hyprlock-local.conf hypridle-local.conf; do
     [ -f "$HOME/.config/hypr/$f" ] && info "-> ~/.config/hypr/$f (machine-local, kept; used instead)"
 done
 
+# How long before the screensaver, and before the lock, is a machine's own
+# choice: hypridle.conf sources this file for the two delays. Created once,
+# never rewritten.
+IDLE_LOCAL="$HOME/.config/hypr/idle-local.conf"
+if [ -f "$IDLE_LOCAL" ]; then
+    info "-> ~/.config/hypr/idle-local.conf (kept, not overwritten)"
+else
+    cat > "$IDLE_LOCAL" <<'IDLEEOF'
+# This machine's idle delays, in seconds of no input. setup.sh created this
+# file once and will not touch it again. hypridle reads it when it starts:
+# log out and in, or `pkill -x hypridle; hyprctl dispatch exec hypridle`.
+
+# the screensaver comes on
+$screensaver_after = 120
+# the screen locks and goes dark
+$lock_after = 3600
+IDLEEOF
+    info "-> ~/.config/hypr/idle-local.conf (created: screensaver at 2 min, lock at 60)"
+fi
+
 # waybar reads config.jsonc, which here is a machine-local stub that includes
 # base.jsonc (the file above). waybar gives the including file precedence and
 # merges module by module, so a machine can override one option of one module
@@ -709,6 +731,31 @@ if systemctl --user is-enabled --quiet screensaver-refresh.timer 2>/dev/null; th
     info "-> screensaver-refresh.timer (enabled: a new banner every week)"
 elif [ -x "$HOME/.local/bin/claude" ] || command -v claude >/dev/null; then
     info "Weekly Claude-drawn screensaver banner, off: systemctl --user enable --now screensaver-refresh.timer"
+fi
+
+# The screensaver itself: the mandala (mandala/README.md), installed where
+# `screensaver` looks for it. Its words are this machine's own, seeded once
+# and never rewritten. The shader is built here because the first build takes
+# a minute (the lettering's distance field); later ones reuse it. Without
+# numpy or ImageMagick nothing is built, and `screensaver` falls back to the
+# terminal banner.
+MANDALA_DIR="$HOME/.local/share/hypr-mandala"
+mkdir -p "$MANDALA_DIR" "$HOME/.config/screensaver"
+cp -r "$SCRIPT_DIR"/mandala/. "$MANDALA_DIR/"
+WORDS="$HOME/.config/screensaver/words"
+if [ ! -f "$WORDS" ]; then
+    printf '%s\n' "# The screensaver's words: the great word, then the small line under it." \
+        "HYPRLAND" "ON UBUNTU" > "$WORDS"
+fi
+if python3 -c 'import numpy' 2>/dev/null && command -v magick >/dev/null; then
+    info "Building the mandala screensaver (about a minute the first time)..."
+    if python3 "$MANDALA_DIR/mandala.py" build >/dev/null 2>&1; then
+        info "-> ~/.local/share/hypr-mandala (its words: ~/.config/screensaver/words)"
+    else
+        warn "The mandala screensaver did not build; the terminal banner is used instead"
+    fi
+else
+    warn "numpy or ImageMagick missing: the mandala is not built; the terminal banner is used instead"
 fi
 
 # AppArmor parser concurrency cap. apparmor_parser defaults to -j nproc, and the

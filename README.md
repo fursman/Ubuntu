@@ -35,8 +35,8 @@ Three scripts live here, deliberately separate:
 | Launcher | **Rofi** -- Spotlight-style app launcher |
 | File Manager | **Thunar** -- lightweight file manager |
 | Lock Screen | **hyprlock** -- themed, blurred lock (gtklock where hyprlock is unavailable) |
-| Idle | **hypridle** -- screensaver at 5 min, lock at 60, screen off at 61, lock before sleep |
-| Screensaver | **terminaltexteffects** -- animated banner in a fullscreen terminal |
+| Idle | **hypridle** -- screensaver at 2 min, lock and screen off at 60 (both delays yours to set), lock before sleep |
+| Screensaver | **hypr-mandala** -- a slowly turning mandala drawn by a GPU shader (mpv) and shown as coloured ASCII; a **terminaltexteffects** banner where that cannot run |
 | Night light | **hyprsunset** -- warm screen on a key or a click |
 | Clipboard | **cliphist** -- clipboard history (text + images) via Rofi |
 | Capture | **grim + slurp + hyprpicker** -- frozen-screen region grabs, OCR (**tesseract**), QR codes (**zbar**), colour picker, **swappy** annotation |
@@ -349,12 +349,19 @@ app, drop a template in `~/.config/desktop-theme/templates/` -- no code change.
   until *Monitor scale reset*.
 - **Night light** (**Super + Ctrl + N**), **stay awake** (**Super + Ctrl + I**):
   show on the bar only while on; click the icon to turn off.
-- **Idle**: hypridle shows the screensaver after 5 minutes, locks at 60 and turns
-  the screens off at 61. Video playing (players and browsers ask for it) and
-  *stay awake* pause it. Replace `~/.config/screensaver/banner.txt` with your own
-  art; switch the screensaver off from the Toggles page. Or let Claude draw a
-  new one every week (needs Claude Code, signed in; past banners are kept in
-  `history/`): `systemctl --user enable --now screensaver-refresh.timer`.
+- **Idle**: hypridle shows the screensaver after 2 minutes; at 60 the screen
+  locks and goes dark. Both delays are two lines in
+  `~/.config/hypr/idle-local.conf`. Video playing (players and browsers ask for
+  it) and *stay awake* pause it; switch the screensaver off from the Toggles
+  page.
+- **Screensaver**: a mandala whose rings turn against each other, shown as
+  coloured ASCII, with this machine's words on it
+  (`~/.config/screensaver/words`); see [mandala/README.md](mandala/README.md).
+  `touch ~/.config/screensaver/use-banner` shows the older terminal banner
+  instead (`~/.config/screensaver/banner.txt`, yours to replace, or let Claude
+  draw a new one every week: `systemctl --user enable --now
+  screensaver-refresh.timer`). An executable `~/.config/screensaver/saver`
+  replaces both with anything you like.
 
 ## Laptops
 
@@ -410,7 +417,7 @@ Weather comes from wttr.in, which guesses the place from your IP. Pin one with
 │   ├── hypr/hyprland.lua          # Compositor (loads env-local, polkit-local, theme, state, local)
 │   ├── hypr/hyprland.conf         # Old hyprlang config, rollback only (not updated)
 │   ├── hypr/toggles/*.lua         # Optional looks, switched with hypr-toggle
-│   ├── hypr/{hypridle,hyprlock}.conf
+│   ├── hypr/{hypridle,hyprlock}.conf   # hypridle's two delays: ~/.config/hypr/idle-local.conf
 │   ├── desktop-menu/menu.json     # The system menu's tree
 │   ├── screensaver/banner.txt     # Seeded once; replace with your own art
 │   ├── screensaver/screensaver-refresh.{service,timer}  # Opt-in weekly Claude banner (installed, off)
@@ -447,7 +454,7 @@ Weather comes from wttr.in, which guesses the place from your IP. Pin one with
     ├── workspace-layout         # dwindle <-> scrolling, per workspace
     ├── monitor-scale            # Super + / scale stepping
     ├── window-pop               # Float + pin + centre, and back
-    ├── screensaver(-run)        # hypridle's screensaver
+    ├── screensaver(-run)        # hypridle's screensaver: the mandala, else the banner
     ├── screensaver-refresh      # Asks Claude for a new banner (screensaver-refresh.timer)
     ├── power-monitor            # Battery warnings, power profile per power source
     ├── lid-switch               # Clamshell mode
@@ -523,6 +530,8 @@ Two details worth knowing, both learned the hard way:
 - **Menu**: `~/.config/desktop-menu/local.json` (never overwritten)
 - **Machine-local Hyprland**: `~/.config/hypr/local.lua` (never overwritten)
 - **GPU config**: `~/.config/hypr/env-local.conf` (never overwritten by redeploys)
+- **Idle delays**: `~/.config/hypr/idle-local.conf` (created once, never
+  overwritten): seconds before the screensaver, and before the lock
 - **Lock screen / idle timers**: copy `hyprlock.conf` or `hypridle.conf` to
   `hyprlock-local.conf` / `hypridle-local.conf` in `~/.config/hypr` and edit
   that; when present it is used instead, and redeploys never touch it

@@ -1,0 +1,74 @@
+#!/bin/bash
+# hypr-mandala -- show the mandala fullscreen until a key is pressed.
+#
+#   hypr-mandala [MONITOR] [--text|--picture] [--scale N] [--fps N] [--at SECONDS] [-- mpv options...]
+#
+#   MONITOR  the output to cover (default: wherever the compositor puts it)
+#   --text / --picture
+#            show it as coloured ASCII characters, or as the smooth picture
+#            (default: whichever ASCII in mandala.py says)
+#   --scale  draw the picture at 1/N of the panel's pixels and let mpv enlarge
+#            it. 1 is pin-sharp; the work goes with the pixel count, so 2 is a
+#            quarter of it. Default 1.5 on mains, 2 on battery; 2 as text,
+#            where the characters are always drawn at full size anyway.
+#   --fps    frames a second. Default 60 on mains, 30 on battery.
+#   --at     where in the loop to begin (default: somewhere new each time)
+#
+# The window's app id is "screensaver", so the compositor rule that makes the
+# terminal screensaver fullscreen applies to this one too. Any key ends it.
+set -u
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+MON=""; SCALE=""; FPS=""; AT=""; MODE=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --monitor) MON="$2"; shift 2 ;;
+        --scale)   SCALE="$2"; shift 2 ;;
+        --fps)     FPS="$2"; shift 2 ;;
+        --at)      AT="$2"; shift 2 ;;
+        --text)    MODE=text; shift ;;
+        --picture) MODE=picture; shift ;;
+        --)        shift; break ;;
+        -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+        -*) echo "hypr-mandala: unknown option $1" >&2; exit 2 ;;
+        *)  MON="$1"; shift ;;
+    esac
+done
+
+if [ -z "$MODE" ]; then
+    grep -q '^ASCII = True' "$HERE/mandala.py" && MODE=text || MODE=picture
+fi
+[ "$MODE" = text ] && : "${SCALE:=2}"
+
+# On battery it draws a quarter of the pixels at half the rate: the picture
+# is a little softer and the laptop stays cool for the hour it may run.
+if grep -qs 0 /sys/class/power_supply/A*/online; then
+    : "${SCALE:=2}" "${FPS:=30}"
+else
+    : "${SCALE:=1.5}" "${FPS:=60}"
+fi
+
+GLSL="$HERE/build/mandala.glsl"
+[ "$MODE" = text ] && GLSL="$HERE/build/mandala-ascii.glsl"
+if [ ! -f "$GLSL" ] || [ "$HERE/mandala.py" -nt "$GLSL" ] || [ "$HERE/mandala.glsl.in" -nt "$GLSL" ] \
+    || [ "$HERE/ascii.glsl.in" -nt "$GLSL" ] \
+    || [ "${XDG_CONFIG_HOME:-$HOME/.config}/screensaver/words" -nt "$GLSL" ]; then
+    python3 "$HERE/mandala.py" build >/dev/null || exit 1
+fi
+
+# The panel's size, for the canvas the shader draws on.
+read -r W H < <(hyprctl monitors -j 2>/dev/null | jq -r --arg m "$MON" \
+    '[.[] | select($m == "" or .name == $m)][0] | "\(.width) \(.height)"')
+[ -n "${W:-}" ] && [ "$W" != null ] || { W=2560; H=1600; }
+read -r W H < <(awk -v w="$W" -v h="$H" -v s="$SCALE" 'BEGIN { printf "%d %d", int(w / s / 2) * 2, int(h / s / 2) * 2 }')
+
+PERIOD=$(sed -n 's/^PERIOD = \([0-9]*\).*/\1/p' "$HERE/mandala.py")
+[ -n "$AT" ] || AT=$(( RANDOM * 32768 + RANDOM ))
+AT=$(( ${AT%.*} % ${PERIOD:-1800} ))
+
+exec mpv --no-config --really-quiet --no-audio --vo=gpu-next \
+    --wayland-app-id=screensaver --fullscreen ${MON:+--fs-screen-name="$MON"} \
+    --no-osc --osd-level=0 --no-border --cursor-autohide=always --stop-screensaver=no \
+    --input-default-bindings=no --input-conf="$HERE/input.conf" \
+    --video-sync=display-resample --keepaspect=no --scale=catmull_rom --dither-depth=no \
+    --glsl-shaders="$GLSL" --glsl-shader-opts=T0="$AT" \
+    "$@" "av://lavfi:color=c=black:s=${W}x${H}:r=${FPS}"

@@ -1,17 +1,23 @@
 #!/bin/bash
-# Terminal-art screensaver (terminaltexteffects), shown by hypridle after 5
-# idle minutes (the lock follows at 60). Any key or mouse movement ends it.
+# The screensaver, shown by hypridle after a couple of idle minutes (the lock
+# and screen-off follow at an hour; both delays are in ~/.config/hypr/
+# idle-local.conf). Any key or mouse movement ends it.
 #   screensaver start | stop | toggle | status
 #
-# The art is ~/.config/screensaver/banner.txt -- replace it with your own.
+# What is shown, first that applies:
+#   ~/.config/screensaver/saver   a machine's own: any executable. It is
+#       started once per panel with the monitor's name, should open a window
+#       of class "screensaver" (the compositor rule makes that fullscreen),
+#       stay in the foreground, and quit on a key press.
+#   the mandala                   ~/.local/share/hypr-mandala, when mpv is
+#       installed: a GPU shader shown as coloured ASCII. The words on it are
+#       ~/.config/screensaver/words.
+#   the banner                    terminaltexteffects animating
+#       ~/.config/screensaver/banner.txt in a terminal. Also what you get if
+#       ~/.config/screensaver/use-banner exists.
+# screensaver-run minds whichever it is, so `stop`, the idle daemon and the
+# lock end them all the same way.
 # `toggle` switches the screensaver off/on (a flag file); the lock still comes.
-#
-# A machine can bring a whole screensaver of its own instead: an executable
-# ~/.config/screensaver/saver is started once per panel, with the monitor's
-# name, in place of the terminal and its banner. It should open a window of
-# class "screensaver" (the compositor rule makes that fullscreen), stay in the
-# foreground, and quit on a key press. screensaver-run minds it, so `stop`,
-# the idle daemon and the lock end it the same way as the banner.
 
 FLAG="${XDG_STATE_HOME:-$HOME/.local/state}/desktop/screensaver-off"
 
@@ -29,6 +35,11 @@ esac
 
 [ -f "$FLAG" ] && exit 0
 SAVER="$HOME/.config/screensaver/saver"
+MANDALA="$HOME/.local/share/hypr-mandala/hypr-mandala"
+if [ ! -x "$SAVER" ] && [ ! -e "$HOME/.config/screensaver/use-banner" ] \
+    && [ -x "$MANDALA" ] && [ -f "${MANDALA%/*}/build/mandala.glsl" ] && command -v mpv >/dev/null; then
+    SAVER="$MANDALA"
+fi
 [ -x "$SAVER" ] || command -v tte >/dev/null || exit 0
 pgrep -x screensaver-run >/dev/null && exit 0
 pgrep -x hyprlock >/dev/null && exit 0
