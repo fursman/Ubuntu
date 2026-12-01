@@ -142,6 +142,9 @@
     },
 
     "wlr/taskbar": {
+        // The desktop's own furniture is not a task: the assistant's panel
+        // and the screensaver stay out of the row of running apps.
+        "ignore-list": ["assistant-panel", "screensaver"],
         "on-click": "activate",
         "on-click-middle": "close"
     },

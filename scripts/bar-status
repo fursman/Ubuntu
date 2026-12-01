@@ -24,10 +24,36 @@ $cal</tt>"
         # ~/.config/desktop/env to pin one (e.g. Vancouver).
         [ -f ~/.config/desktop/env ] && . ~/.config/desktop/env
         loc=${WEATHER_LOCATION:-}
-        line=$(curl -fsS --max-time 6 "https://wttr.in/${loc// /+}?format=%c%t|%C,+feels+%f,+wind+%w,+humidity+%h|%l" 2>/dev/null)
+        line=$(curl -fsS --max-time 6 "https://wttr.in/${loc// /+}?format=%C|%t|%C,+feels+%f,+wind+%w,+humidity+%h|%l|%S|%s" 2>/dev/null)
         [ -n "$line" ] && [[ $line != *"Unknown"* ]] || { echo '{"text":""}'; exit 0; }
-        IFS='|' read -r now detail place <<<"$line"
-        json text "$(tr -s ' ' <<<"$now" | sed 's/+//')" tooltip "$place: $detail (click for the forecast)"
+        IFS='|' read -r sky temp detail place rise set <<<"$line"
+        # The sky as a glyph from the bar's own icon font, so it takes the
+        # theme's colour like everything else (wttr.in's own symbol is a
+        # full-colour emoji). Matched on its wording, most particular first.
+        night=0; now=$(date +%T)
+        [[ $rise == ??:??:?? && $set == ??:??:?? ]] && [[ $now < $rise || $now > $set ]] && night=1
+        case "${sky,,}" in
+            *thunder*)
+                case "${sky,,}" in
+                    *rain*|*shower*|*drizzle*) icon=$'\U000f067e' ;;      # lightning and rain
+                    *)                         icon=$'\U000f0593' ;;      # lightning
+                esac ;;
+            *sleet*|*"ice pellets"*|*freezing*) icon=$'\U000f067f' ;;     # snow and rain
+            *blizzard*|*"heavy snow"*)          icon=$'\U000f0f36' ;;     # heavy snow
+            *snow*)                             icon=$'\U000f0598' ;;     # snow
+            *hail*)                             icon=$'\U000f0592' ;;     # hail
+            *heavy*rain*|*torrential*|*heavy*shower*) icon=$'\U000f0596' ;;   # pouring
+            *rain*|*drizzle*|*shower*)          icon=$'\U000f0597' ;;     # rain
+            *mist*|*fog*)                       icon=$'\U000f0591' ;;     # fog
+            *haze*|*smoke*|*dust*|*sand*)       icon=$'\U000f0f30' ;;     # haze
+            *partly*)
+                [ "$night" = 1 ] && icon=$'\U000f0f31' || icon=$'\U000f0595' ;;   # moon / sun behind cloud
+            *overcast*|*cloud*)                 icon=$'\U000f0590' ;;     # cloud
+            *sunny*|*clear*)
+                [ "$night" = 1 ] && icon=$'\U000f0594' || icon=$'\U000f0599' ;;   # moon / sun
+            *)                                  icon=$'\U000f0590' ;;
+        esac
+        json text "$icon $(tr -d '+ ' <<<"$temp")" tooltip "$place: $detail (click for the forecast)"
         ;;
     updates)
         n=$(apt list --upgradable 2>/dev/null | grep -c upgradable)
