@@ -30,7 +30,7 @@ Three scripts live here, deliberately separate:
 | Status Bar | **Waybar** -- system monitors, weather, calendar, and indicators that only appear while something is on |
 | System menu | **desktop-menu** (rofi) -- one searchable menu: capture, toggles, themes, wallpapers, tools, setup, updates, power |
 | Quick settings | **SwayNC** -- toggle grid, volume (per app), brightness on laptops, media, then notifications |
-| Themes | **desktop-theme** -- omarchy-format themes recolour everything at once; Dracula by default |
+| Themes | **desktop-theme** -- omarchy-format themes recolour everything at once; Dracula by default, and **darkroom**, every colour a shade of red on black |
 | Terminal | **Kitty** -- GPU-accelerated terminal (50% transparent, blurred) |
 | Launcher | **Rofi** -- Spotlight-style app launcher |
 | File Manager | **Thunar** -- lightweight file manager |
@@ -444,6 +444,7 @@ Weather comes from wttr.in, which guesses the place from your IP. Pin one with
 │   ├── bin/{lg-start,lg-stop,8bitdo-passthrough,dump-vbios.sh}
 │   └── assets/                    # vBIOS lives here, gitignored
 ├── themes/dracula/colors.toml     # The default theme, in omarchy's format
+├── themes/darkroom/               # Red on black, with its wallpapers (and the shader that drew one)
 └── scripts/                       # Installed to ~/.local/bin
     ├── desktop-menu             # The system menu (rofi, data from menu.json + local.json)
     ├── desktop-theme            # Theme engine: list/set/next/sync, renders the templates

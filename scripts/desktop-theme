@@ -19,7 +19,7 @@ Yaru accent such as "Yaru-purple", which also picks the GTK theme).
 
 Themes are looked up, first match wins, in:
     ~/.config/desktop-theme/themes/<name>       your own
-    ~/.local/share/desktop-theme/themes/<name>  shipped by this repo (dracula)
+    ~/.local/share/desktop-theme/themes/<name>  shipped by this repo (dracula, darkroom)
     ~/.local/share/desktop-theme/omarchy/themes/<name>   `desktop-theme sync`
 
 Templates are plain files with {{ placeholders }}. Each starts with one or more

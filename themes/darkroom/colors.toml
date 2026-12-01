@@ -1,0 +1,38 @@
+# Darkroom: every colour a shade of red, on black. The old red-phosphor
+# screen, and the safelight: almost no green or blue light leaves the panel,
+# which is the part that is hard on the eyes at night. Colours that would
+# normally differ in hue differ only in how bright the red is.
+mode = "dark"
+
+accent = "#c41f19"
+selection = "#2a0505"
+muted = "#7a1410"
+
+background = "#000000"
+dark_background = "#0b0101"
+darker_background = "#070000"
+lighter_background = "#220404"
+
+foreground = "#ff2921"
+dark_foreground = "#500d0a"
+light_foreground = "#ec2620"
+bright_foreground = "#ff3c33"
+
+red = "#a41a15"
+yellow = "#ce211b"
+orange = "#b91e18"
+green = "#b61d18"
+cyan = "#b01c17"
+blue = "#8d1712"
+magenta = "#9b1914"
+brown = "#5c0f0c"
+
+bright_red = "#e0241d"
+bright_yellow = "#ff2921"
+bright_green = "#d6221c"
+bright_cyan = "#cc211b"
+bright_blue = "#b01c17"
+bright_magenta = "#bd1e19"
+
+hyprland_active_border = "rgba(ff2921ee) rgba(8d1712ee) 45deg"
+hyprland_inactive_border = "rgba(3a0806aa)"
