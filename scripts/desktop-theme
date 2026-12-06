@@ -499,13 +499,16 @@ def relink_wallpaper():
     link = STATE_DIR / "wallpaper"
     if not link.is_symlink() or link.exists():
         return
-    name = Path(os.readlink(link)).name
+    old = Path(os.readlink(link))
+    # omarchy/themes/<theme>/backgrounds/<file> is now omarchy-backgrounds/<theme>/<file>;
+    # the picture may belong to a theme other than the current one
+    pool = [OMARCHY_BG_DIR / old.parent.parent.name / old.name] if old.parent.name == "backgrounds" else []
     try:
-        pool = backgrounds(find_theme(current_name()))
+        pool += backgrounds(find_theme(current_name()))
     except SystemExit:
-        return
+        pass
     for img in pool:
-        if img.name == name:
+        if img.name == old.name and img.is_file():
             tmp = link.with_name(link.name + ".tmp")
             tmp.unlink(missing_ok=True)
             tmp.symlink_to(img)
