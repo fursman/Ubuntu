@@ -100,8 +100,10 @@ vec4 hook() {
         vec2 half_box = vec2($TEXT_HALF_W, $TEXT_HALF_H) * $ZOOM * frame;
         vec2 lo = 0.5 * size + (vec2(CUTS[0], $ROW_TOP.x) - 0.5) * half_box;
         vec2 hi = 0.5 * size + (vec2(CUTS[$NCUTS - 1], $ROW_TOP.y) - 0.5) * half_box;
-        vec2 first = floor((lo - margin) / cell) - vec2(2.0, 1.0);
-        vec2 last = floor((hi - margin) / cell) + vec2(2.0, 1.0);
+        // The first and last cells the letters fill: a cell is lettered when
+        // two of its four samples (a quarter in from each side) are inside.
+        vec2 first = ceil((lo - margin) / cell - 0.75) - vec2(2.0, 1.0);
+        vec2 last = floor((hi - margin) / cell - 0.25) + vec2(2.0, 1.0);
         if (all(greaterThanEqual(id, first)) && all(lessThanEqual(id, last))) {
             gi = 0;
             back = c * 0.04;
