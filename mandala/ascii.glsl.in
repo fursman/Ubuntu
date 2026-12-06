@@ -27,7 +27,7 @@ const float CUTS[$NCUTS] = float[$NCUTS]($CUTS);      // where each of its lette
 // the picture's units: negative inside a letter. uv is where that point falls
 // in the lettering box.
 float word(vec2 pos, vec2 size, out vec2 uv) {
-    vec2 p = (pos - 0.5) * vec2(size.x / size.y, 1.0) * 2.0 / $ZOOM;
+    vec2 p = (pos - 0.5) * size / min(size.y, size.x * 0.5625) * 2.0 / $ZOOM;
     uv = p / vec2($TEXT_HALF_W * 2.0, $TEXT_HALF_H * 2.0) + 0.5;
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > $ROW_TOP.y + 0.04) return 1.0;
     return (0.5 - textureLod(LETTERS, uv, 0.0).r) * $SDF_SPAN;
@@ -36,7 +36,10 @@ float word(vec2 pos, vec2 size, out vec2 uv) {
 vec4 hook() {
     vec2 size = HOOKED_size;
     vec2 px = HOOKED_pos * size;
-    float cw = max(4.0, floor(size.x / $COLS + 0.5));            // whole pixels, so every character is alike
+    // COLS across the largest 16:9 frame that fits, the frame the picture is
+    // sized to: the same characters on a 32:9 panel as on a 16:9 one.
+    float frame = min(size.y, size.x * 0.5625);
+    float cw = max(4.0, floor(frame / 0.5625 / $COLS + 0.5));      // whole pixels, so every character is alike
     vec2 cell = vec2(cw, cw * 2.0);
     vec2 count = floor(size / cell);
     vec2 margin = floor((size - count * cell) * 0.5);
@@ -66,7 +69,7 @@ vec4 hook() {
     vec3 back = c * $BACKGROUND;
 
     // the small line, typed into the grid two rows under the great word
-    float row = floor(($WORD_FOOT * size.y - margin.y) / cell.y) + 2.0;
+    float row = floor((0.5 * size.y + ($WORD_FOOT - 0.5) * frame - margin.y) / cell.y) + 2.0;
     float k = id.x - floor((count.x - float($NTYPED)) * 0.5);
     if (id.y == row && k >= -2.0 && k < float($NTYPED) + 2.0) {
         gi = (k >= 0.0 && k < float($NTYPED)) ? TYPED[int(k)] : 0;

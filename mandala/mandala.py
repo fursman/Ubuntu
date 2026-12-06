@@ -56,7 +56,7 @@ def _words(default=("HYPRLAND", "ON UBUNTU")):
 
 LINES = _words()
 FONT = os.path.join(HERE, "fonts", "Bungee.ttf")
-TEXT_WIDTH = 1.80                         # how wide the great word is (radius 1 = half the screen height)
+TEXT_WIDTH = 1.80                         # how wide the great word is (radius 1 = half the height of the largest 16:9 frame that fits)
 SUB_WIDTH = 0.80                          # and the small line, when it is drawn as lettering
 TEXT_HALF_W, TEXT_HALF_H = 0.96, 0.48     # the box the lettering and its glow live in
 
@@ -122,7 +122,7 @@ FLOWER_TURNS = -3            # and it drifts round, this many turns per loop
 # picture there, in the picture's colour. The small line of words is then
 # typed straight into the grid instead of being drawn.
 ASCII = True
-ASCII_COLS = 213             # characters across the screen (a cell is twice as tall as wide)
+ASCII_COLS = 213             # characters across a 16:9 screen, the same size on any other (a cell is twice as tall as wide)
 # The characters: a heavy monospace face, since more ink means more light.
 # The desktop's own Nerd Font when it is there, else whatever bold monospace
 # fontconfig offers.
@@ -314,7 +314,7 @@ def ascii_pass(rows):
         "NRAMP": len(ramp), "RAMP": ", ".join(map(str, ramp)),
         "NTYPED": len(typed), "TYPED": ", ".join(map(str, typed)),
         "COLS": "%.1f" % ASCII_COLS, "GAIN": "%.3f" % ASCII_GAIN, "DETAIL": "%.3f" % ASCII_DETAIL, "BACKGROUND": "%.3f" % ASCII_BACKGROUND,
-        # where the great word ends, as a fraction of the screen's height
+        # where the great word ends, as a fraction of the 16:9 frame's height (from its middle)
         "WORD_FOOT": "%.5f" % (0.5 + (float(rows[0][1]) - 0.5) * TEXT_HALF_H * ZOOM),
         # the great word, for the pass to set in its own letters
         "NWORD": len(letters), "WORD": ", ".join(str(ord(c) - _FIRST) for c in letters),

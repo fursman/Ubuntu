@@ -34,6 +34,11 @@ and throws a little shadow on it, so where two rings part the eye sees one
 row of petals sliding over another and not a cut. Behind the wheel the same
 wheel stands again, vast and dim, to fill a wide screen.
 
+Any screen shape works. Everything is sized to the largest 16:9 frame that
+fits the screen, characters included: a 32:9 panel shows the same picture as
+a 16:9 one with more of the wheel behind at the sides, and a portrait screen
+sees all of it, smaller.
+
 The picture's own hues are then led through the palette: each hue takes a
 place on a ring of the palette's five colours, the ring turns as time passes
 and with distance from the centre, and the palettes melt one into the next,
