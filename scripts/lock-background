@@ -9,9 +9,11 @@ vantablack theme's dot-hands picture is a grid of dots: two hands reaching
 for each other, cut off by the picture's edges, with the gap between the
 fingertips a little off centre. Covering a 32:9 panel with it crops away
 nearly everything. For that one, this redraws the grid as a 32:9 picture
-with the gap in the exact middle of it (where hyprlock.conf puts the spark)
-and the arms carried on out to the edges, along their own slope, in their own
-dots. On a 16:9 screen the middle of it shows at the hands' usual size.
+with the gap in the exact middle of it (where hyprlock.conf puts the spark),
+zoomed so the hands fill most of the height. That is about the whole picture
+across a 32:9 panel; where an arm still falls short of the edge it is carried
+on along its own slope, in its own dots. A 16:9 screen sees the middle: the
+two hands close up.
 
 The picture is read from the wallpaper itself each time; nothing of it is
 kept in this repository. If anything goes wrong the link to the wallpaper
@@ -24,7 +26,7 @@ from pathlib import Path
 STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "desktop-theme"
 OUT = STATE / "lock-background"
 W, H = 7680, 2160           # 32:9; 16:9 screens see the middle 3840 of it
-VISIBLE_16_9 = 1944 / 2234  # the share of the picture's height a 16:9 screen showed
+FILL = 0.90                 # the hands' height, as a share of the screen's
 
 
 def link(target):
@@ -210,7 +212,12 @@ def make(wallpaper):
     from PIL import Image
     grid, (px, x0), (py, y0), src, drop = read_grid(wallpaper)
     gx, gy = gap(grid)
-    k = H / (src.height * VISIBLE_16_9)       # source pixels to lock-screen pixels
+    # Zoomed so the hands, measured from the gap up and down, fill FILL of
+    # the height: on 32:9 that is about the whole picture, on 16:9 the two
+    # hands close up, and the arms barely need carrying on anywhere.
+    lit = np.flatnonzero(grid.any(axis=1))
+    reach = max(gy - lit.min(), lit.max() - gy) + 0.5     # rows, gap to the furthest dot's edge
+    k = FILL * H / 2 / reach / py             # source pixels to lock-screen pixels
     pitch = (px * k, py * k)
     cols_out = int(W / pitch[0]) // 2 * 2 + 3   # odd: a middle column
     rows_out = int(H / pitch[1]) // 2 * 2 + 3
