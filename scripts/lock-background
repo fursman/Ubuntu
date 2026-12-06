@@ -4,8 +4,10 @@
     lock-background [WALLPAPER]     (default: the current one)
 
 hyprlock shows ~/.local/state/desktop-theme/lock-background, scaled to cover
-the screen. For most wallpapers that is just a link to the wallpaper. The
-vantablack theme's dot-hands picture is a grid of dots: two hands reaching
+the screen. The lock screen is the dot-hands picture whatever the desktop's
+wallpaper is (omarchy's vantablack theme ships it; `desktop-theme sync`
+fetches it). Only without it is the lock background a link to the wallpaper.
+The dot-hands picture is a grid of dots: two hands reaching
 for each other, cut off by the picture's edges, with the gap between the
 fingertips a little off centre. Covering a 32:9 panel with it crops away
 nearly everything. For that one, this redraws the grid as a 32:9 picture
@@ -26,6 +28,11 @@ from pathlib import Path
 STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "desktop-theme"
 OUT = STATE / "lock-background"
 W, H = 7680, 2160           # 32:9; 16:9 screens see the middle 3840 of it
+DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "desktop-theme"
+# Where omarchy's dot-hands picture is: its backgrounds repo, or older
+# checkouts of the themes that still carried it.
+HANDS = [DATA / "omarchy-backgrounds/vantablack/0-dot-hands.webp",
+         DATA / "omarchy/themes/vantablack/backgrounds/0-dot-hands.webp"]
 FILL = 0.90                 # the hands' height, as a share of the screen's
 
 
@@ -273,18 +280,27 @@ def make(wallpaper):
 def main():
     STATE.mkdir(parents=True, exist_ok=True)
     wallpaper = Path(sys.argv[1]) if len(sys.argv) > 1 else STATE / "wallpaper"
-    if not wallpaper.exists():
-        OUT.unlink(missing_ok=True)
+    hands = next((p for p in HANDS if p.is_file()), None)
+    if hands is None and wallpaper.exists() and "dot-hands" in wallpaper.resolve().name:
+        hands = wallpaper.resolve()
+    if hands is None:
+        # no hands to draw: the wallpaper itself, or nothing (hyprlock's black)
+        if wallpaper.exists():
+            link(wallpaper.resolve())
+        else:
+            OUT.unlink(missing_ok=True)
         return
-    real = wallpaper.resolve()
-    if "dot-hands" not in real.name:
-        link(real)
+    # Drawn already, from this picture by this script: nothing to do (wallpaper-set
+    # runs this on every change of wallpaper).
+    if OUT.is_file() and not OUT.is_symlink() \
+            and OUT.stat().st_mtime > max(hands.stat().st_mtime, Path(__file__).stat().st_mtime):
         return
     try:
-        img = make(real)
+        img = make(hands)
     except Exception as e:                   # the wallpaper as it is, rather than nothing
         print(f"lock-background: {e}; using the wallpaper as it is", file=sys.stderr)
-        link(real)
+        if wallpaper.exists():
+            link(wallpaper.resolve())
         return
     tmp = OUT.with_name(OUT.name + ".png.tmp")
     img.save(tmp, "PNG")
