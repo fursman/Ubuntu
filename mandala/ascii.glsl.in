@@ -78,8 +78,8 @@ vec4 hook() {
     }
 
     // The great word is set by this pass itself, so that it stays sharp:
-    // each giant letter is built from its own small letter, and the cells
-    // just outside it are cleared so nothing crowds it.
+    // each giant letter is built from its own small letter, and a box of
+    // cleared cells round the word keeps anything from crowding it.
     vec2 uv, uvn;
     float td = word(centre / size, size, uv);
     float inside = step(word((centre + vec2(-0.25, -0.25) * cell) / size, size, uvn), 0.0)
@@ -94,12 +94,15 @@ vec4 hook() {
         ink_col = mix(vec3(1.0), vivid, 0.15 + 0.55 * v);        // white at the head, the picture's colour at the foot
         back = c * 0.10;
     } else {
-        // clear a cell or so all round the letters, and the gaps inside them
-        float nearby = td;
-        for (int dy = -1; dy <= 1; dy++)
-            for (int dx = -2; dx <= 2; dx++)
-                nearby = min(nearby, word((centre + vec2(float(dx), float(dy)) * cell) / size, size, uvn));
-        if (nearby < $SDF_SPAN * 0.40) {
+        // A black box round the whole word, as the small line has: two
+        // characters clear at each end and a row above and below, so nothing
+        // shows through between the letters or inside them.
+        vec2 half_box = vec2($TEXT_HALF_W, $TEXT_HALF_H) * $ZOOM * frame;
+        vec2 lo = 0.5 * size + (vec2(CUTS[0], $ROW_TOP.x) - 0.5) * half_box;
+        vec2 hi = 0.5 * size + (vec2(CUTS[$NCUTS - 1], $ROW_TOP.y) - 0.5) * half_box;
+        vec2 first = floor((lo - margin) / cell) - vec2(2.0, 1.0);
+        vec2 last = floor((hi - margin) / cell) + vec2(2.0, 1.0);
+        if (all(greaterThanEqual(id, first)) && all(lessThanEqual(id, last))) {
             gi = 0;
             back = c * 0.04;
         }
