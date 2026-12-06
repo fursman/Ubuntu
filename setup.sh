@@ -200,10 +200,11 @@ done
 #   qrencode: share Wi-Fi as a QR code        rofimoji: emoji picker
 #   python3-terminaltexteffects: the banner screensaver
 #   python3-numpy: builds the mandala screensaver (with mpv, imagemagick below)
+#   python3-pil: (with numpy) redraws the dot-hands wallpaper for the lock screen
 #   ncal: the bar's calendar
 #   power-profiles-daemon: power profiles (bar, menu, laptop AC/battery)
 apt_need jq tesseract-ocr zbar-tools qrencode rofimoji ncal \
-         python3-terminaltexteffects python3-numpy power-profiles-daemon
+         python3-terminaltexteffects python3-numpy python3-pil power-profiles-daemon
 
 # -- Desktop services and apps --
 apt_need thunar thunar-volman tumbler pavucontrol \
@@ -635,6 +636,9 @@ for script in "$SCRIPT_DIR"/scripts/*; do
     install -m 0755 "$script" "$HOME/.local/bin/$(basename "$script")"
     info "-> ~/.local/bin/$(basename "$script")"
 done
+# The lock screen's background, from the current wallpaper (wallpaper-set
+# keeps it current from now on).
+"$HOME/.local/bin/lock-background" && info "-> ~/.local/state/desktop-theme/lock-background"
 
 # Hyprland, unlike GNOME, is not started through a login shell, so ~/.profile
 # never runs and ~/.local/bin is missing from PATH: a terminal answers

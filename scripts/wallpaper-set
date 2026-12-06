@@ -20,6 +20,9 @@ t="${2:-${transitions[$RANDOM % ${#transitions[@]}]}}"
 state="${XDG_STATE_HOME:-$HOME/.local/state}/desktop-theme"
 mkdir -p "$state"
 ln -sfn "$(realpath "$img")" "$state/wallpaper"
+# The lock screen's background follows (a few seconds for dot-hands, which is
+# redrawn; a link for anything else). Not waited for.
+[ -x "$HOME/.local/bin/lock-background" ] && setsid -f "$HOME/.local/bin/lock-background" "$img" >/dev/null 2>&1
 
 AWWW="$HOME/.local/bin/awww"
 command -v awww >/dev/null && AWWW=awww

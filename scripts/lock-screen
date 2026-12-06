@@ -25,6 +25,10 @@ if [ "$1" != "--relock" ] && command -v hyprlock >/dev/null; then
             hyprctl dispatch "hl.dsp.cursor.move({ x = $1, y = $2 })" >/dev/null 2>&1 \
                 || hyprctl dispatch movecursor "$1" "$2" >/dev/null 2>&1
         fi
+        # The background hyprlock.conf shows: lock-background makes it when
+        # the wallpaper changes; until it has, the wallpaper itself.
+        lb="${XDG_STATE_HOME:-$HOME/.local/state}/desktop-theme/lock-background"
+        [ -e "$lb" ] || ln -sfn "$(readlink -f "${lb%/*}/wallpaper")" "$lb" 2>/dev/null
         # A machine can keep its own lock screen in hyprlock-local.conf;
         # setup.sh never writes that file, only hyprlock.conf.
         local_conf="$HOME/.config/hypr/hyprlock-local.conf"

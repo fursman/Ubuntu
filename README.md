@@ -34,7 +34,7 @@ Three scripts live here, deliberately separate:
 | Terminal | **Kitty** -- GPU-accelerated terminal (50% transparent, blurred) |
 | Launcher | **Rofi** -- Spotlight-style app launcher |
 | File Manager | **Thunar** -- lightweight file manager |
-| Lock Screen | **hyprlock** -- the wallpaper with the time, a spark between the dot-hands, and the phrase that unlocks it by voice (with the voice-assistant repo); gtklock where hyprlock is unavailable |
+| Lock Screen | **hyprlock** -- the wallpaper with the time, a spark between the dot-hands, and the phrase that unlocks it by voice (with the voice-assistant repo); the dot-hands picture is redrawn 32:9 with the gap dead centre (`lock-background`), so an ultrawide sees the arms reach in from both edges; gtklock where hyprlock is unavailable |
 | Idle | **hypridle** -- screensaver at 2 min, lock and screen off at 60, a locked screen dark again after 1 min without input (delays yours to set), lock before sleep |
 | Screensaver | **hypr-mandala** -- a slowly turning mandala drawn by a GPU shader (mpv) and shown as coloured ASCII; a **terminaltexteffects** banner where that cannot run |
 | Night light | **hyprsunset** -- warm screen on a key or a click |

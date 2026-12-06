@@ -1,0 +1,255 @@
+#!/usr/bin/python3 -I
+"""The lock screen's background, made from the current wallpaper.
+
+    lock-background [WALLPAPER]     (default: the current one)
+
+hyprlock shows ~/.local/state/desktop-theme/lock-background, scaled to cover
+the screen. For most wallpapers that is just a link to the wallpaper. The
+vantablack theme's dot-hands picture is a grid of dots: two hands reaching
+for each other, cut off by the picture's edges, with the gap between the
+fingertips a little off centre. Covering a 32:9 panel with it crops away
+nearly everything. For that one, this redraws the grid as a 32:9 picture
+with the gap in the exact middle of it (where hyprlock.conf puts the spark)
+and the arms carried on out to the edges, along their own slope, in their own
+dots. On a 16:9 screen the middle of it shows at the hands' usual size.
+
+The picture is read from the wallpaper itself each time; nothing of it is
+kept in this repository. If anything goes wrong the link to the wallpaper
+is what is left, so the lock screen always has a background.
+"""
+import os
+import sys
+from pathlib import Path
+
+STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "desktop-theme"
+OUT = STATE / "lock-background"
+W, H = 7680, 2160           # 32:9; 16:9 screens see the middle 3840 of it
+VISIBLE_16_9 = 1944 / 2234  # the share of the picture's height a 16:9 screen showed
+
+
+def link(target):
+    tmp = OUT.with_name(OUT.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    tmp.symlink_to(target)
+    os.replace(tmp, OUT)
+
+
+def fit(positions):
+    """A grid's pitch and origin from the positions of things on it. The gaps
+    between neighbours are whole pixels (19, 20, ...) around a fractional
+    pitch: their mean is the first guess, then each pass numbers the
+    positions from the last pitch and fits again, nearest ones first."""
+    import numpy as np
+    p = np.sort(np.asarray(positions, float))
+    d = np.diff(p)
+    step = d[d < 1.5 * np.median(d)].mean()
+    origin = p[0]
+    for reach in (10, 40, 160, len(p)):
+        near = p[p <= p[0] + reach * step]
+        idx = np.round((near - origin) / step)
+        step, origin = np.polyfit(idx, near, 1)
+    return step, origin
+
+
+def centres(profile):
+    """The middles of the runs where a 1-D profile is not zero."""
+    import numpy as np
+    on = np.concatenate(([0], (profile > 0).astype(np.int8), [0]))
+    edges = np.flatnonzero(np.diff(on))
+    return (edges[0::2] + edges[1::2] - 1) / 2
+
+
+def read_grid(path):
+    """The dots: rows x columns of 0 (none), 1 (small), 2 (big), and where
+    the grid sits in the picture (pitch and origin, x and y)."""
+    import numpy as np
+    from PIL import Image
+    img = Image.open(path).convert("L")
+    a = np.asarray(img) > 100
+    # Big dots are the only thing a 7x7 square fits inside.
+    win = np.lib.stride_tricks.sliding_window_view(np.pad(a, 3), (7, 7))
+    core = win.all(axis=(2, 3))
+    xs = centres(core.sum(axis=0))
+    ys = centres(core.sum(axis=1))
+    px, x0 = fit(xs)
+    py, y0 = fit(ys)
+    # A small dot sits low in its cell, like a full stop beside a bullet.
+    cols = int((img.width - x0) / px) + 1
+    y_first = y0 - py * int(y0 / py)
+    rows = int((img.height - y_first) / py) + 1
+    grid = np.zeros((rows, cols), np.int8)
+    for j in range(rows):
+        y = int(round(y_first + j * py))
+        for i in range(cols):
+            x = int(round(x0 + i * px))
+            if core[max(0, y - 2):y + 3, max(0, x - 2):x + 3].any():
+                grid[j, i] = 2
+            elif a[y + 4:y + 11, max(0, x - 3):x + 4].any():
+                grid[j, i] = 1
+    small_drop = 7.0 * py / 36.43
+    return grid, (px, x0), (py, y_first), img, small_drop
+
+
+def gap(grid):
+    """The middle of the gap between the fingertips, in grid units: between
+    the right edge of the left hand and the left edge of the right hand,
+    across the middle third of the picture, where the two come closest."""
+    import numpy as np
+    rows, cols = grid.shape
+    best = None
+    lo, hi = cols // 3, 2 * cols // 3
+    lefts = {}
+    rights = {}
+    for j in range(rows):
+        on = np.flatnonzero(grid[j, lo:hi]) + lo
+        if not len(on):
+            continue
+        # the run touching the left third belongs to the left hand, and so on
+        mid = cols / 2
+        l = on[on < mid]
+        r = on[on >= mid]
+        if len(l):
+            lefts[j] = l.max()
+        if len(r):
+            rights[j] = r.min()
+    for jl, xl in lefts.items():
+        for jr, xr in rights.items():
+            d = (xr - xl) ** 2 + ((jr - jl) * 2) ** 2   # a row is about two columns tall
+            if best is None or d < best[0]:
+                best = (d, (xl + xr) / 2, (jl + jr) / 2)
+    if best is None:
+        raise ValueError("no fingertips found")
+    return best[1], best[2]
+
+
+def arm_slope(grid, edge_cols):
+    """How many rows an arm drops per column, going outward from the edge
+    columns given: the drift of its middle across them."""
+    import numpy as np
+    mids = []
+    for i in edge_cols:
+        on = np.flatnonzero(grid[:, i])
+        if len(on):
+            mids.append((i, on.mean()))
+    if len(mids) < 2:
+        return 0.0
+    i, m = np.array(mids).T
+    return float(np.polyfit(i, m, 1)[0])
+
+
+def extended(grid, gx, gy, cols_out, rows_out):
+    """The grid on a wider canvas with (gx, gy) at its middle: inside the
+    picture its own dots; past its left and right edges the arm's last
+    columns again and again (mirrored, so there is no seam), each moved along
+    the arm's slope."""
+    import numpy as np
+    rows, cols = grid.shape
+    # the last columns with dots in them, at each side
+    used = np.flatnonzero(grid.any(axis=0))
+    first, last = int(used.min()), int(used.max())
+    K = 10
+    left_cols = list(range(first, first + K))
+    right_cols = list(range(last - K + 1, last + 1))
+    sl = arm_slope(grid, left_cols)           # rows per column, going right
+    sr = arm_slope(grid, right_cols)
+    out = np.zeros((rows_out, cols_out), np.int8)
+    ox = round(gx) - (cols_out - 1) // 2      # grid column of out column 0
+    oy = round(gy) - (rows_out - 1) // 2
+    for co in range(cols_out):
+        ci = co + ox
+        if first <= ci <= last:
+            src, shift = ci, 0.0
+        elif ci < first:
+            k = first - ci                    # columns past the edge
+            m = (k - 1) % (2 * K)
+            src = first + (m if m < K else 2 * K - 1 - m)
+            # the source column's own place on the slope taken out, the
+            # distance from the edge put in: the arm keeps on its line
+            shift = -sl * (k + (src - first))
+        else:
+            k = ci - last
+            m = (k - 1) % (2 * K)
+            src = last - (m if m < K else 2 * K - 1 - m)
+            shift = sr * (k + (last - src))
+        for ro in range(rows_out):
+            r = int(round(ro + oy - shift))
+            if 0 <= r < rows:
+                out[ro, co] = grid[r, src]
+    return out
+
+
+def draw(cells, pitch, radius, small_drop, credit, nudge):
+    from PIL import Image, ImageDraw
+    S = 3                                     # drawn large, then shrunk: smooth edges
+    img = Image.new("L", (W * S, H * S), 0)
+    d = ImageDraw.Draw(img)
+    rows, cols = cells.shape
+    px, py = pitch
+    # the gap's own place inside its cell, so that it, not a dot, is the middle
+    cx0 = W / 2 - (cols - 1) / 2 * px + nudge[0] * px
+    cy0 = H / 2 - (rows - 1) / 2 * py + nudge[1] * py
+    rb, rs = radius
+    for j in range(rows):
+        for i in range(cols):
+            v = cells[j, i]
+            if not v:
+                continue
+            x = (cx0 + i * px) * S
+            y = (cy0 + j * py + (small_drop if v == 1 else 0)) * S
+            r = (rb if v == 2 else rs) * S
+            d.ellipse((x - r, y - r, x + r, y + r), fill=255)
+    img = img.resize((W, H), Image.LANCZOS)
+    if credit is not None:
+        # the artist's signature, where it was: the bottom right corner
+        img.paste(credit, (W - credit.width - int(H * 0.012), H - credit.height - int(H * 0.012)))
+    return img
+
+
+def make(wallpaper):
+    import numpy as np
+    from PIL import Image
+    grid, (px, x0), (py, y0), src, drop = read_grid(wallpaper)
+    gx, gy = gap(grid)
+    k = H / (src.height * VISIBLE_16_9)       # source pixels to lock-screen pixels
+    pitch = (px * k, py * k)
+    cols_out = int(W / pitch[0]) // 2 * 2 + 3   # odd: a middle column
+    rows_out = int(H / pitch[1]) // 2 * 2 + 3
+    cells = extended(grid, gx, gy, cols_out, rows_out)
+    # dot sizes as the picture has them, for its pitch
+    rb = 6.55 * px / 19.37 * k
+    rs = 2.79 * px / 19.37 * k
+    credit = None
+    sig = np.asarray(src.convert("L"))[int(src.height * 0.95):, int(src.width * 0.9):]
+    if sig.max() > 15 and sig.max() < 100:
+        box = np.argwhere(sig > 15)
+        (t, l), (b, r) = box.min(0), box.max(0) + 1
+        piece = src.convert("L").crop((int(src.width * 0.9) + l, int(src.height * 0.95) + t,
+                                       int(src.width * 0.9) + r, int(src.height * 0.95) + b))
+        credit = piece.resize((max(1, int(piece.width * k)), max(1, int(piece.height * k))), Image.LANCZOS)
+    return draw(cells, pitch, (rb, rs), drop * k, credit, (round(gx) - gx, round(gy) - gy))
+
+
+def main():
+    STATE.mkdir(parents=True, exist_ok=True)
+    wallpaper = Path(sys.argv[1]) if len(sys.argv) > 1 else STATE / "wallpaper"
+    if not wallpaper.exists():
+        OUT.unlink(missing_ok=True)
+        return
+    real = wallpaper.resolve()
+    if "dot-hands" not in real.name:
+        link(real)
+        return
+    try:
+        img = make(real)
+    except Exception as e:                   # the wallpaper as it is, rather than nothing
+        print(f"lock-background: {e}; using the wallpaper as it is", file=sys.stderr)
+        link(real)
+        return
+    tmp = OUT.with_name(OUT.name + ".png.tmp")
+    img.save(tmp, "PNG")
+    OUT.unlink(missing_ok=True)
+    os.replace(tmp, OUT)
+
+
+if __name__ == "__main__":
+    main()
