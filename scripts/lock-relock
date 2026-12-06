@@ -1,21 +1,60 @@
 #!/usr/bin/python3 -I
-"""Put the lock screen back after a monitor reconnects while locked.
+"""After a monitor reconnects: the lock screen back on it, and its workspace.
 
-gtklock draws its lock surface on the outputs that exist when it starts. pile's
-Odyssey G95NC drops off the bus when DPMS turns it off and comes back as a new
-output when it wakes, and gtklock put nothing on it: the session stayed locked
-with no password prompt to type into (2026-10-12). Hyprland announces the
-reconnect on its event socket; if gtklock is running then, `lock-screen
---relock` swaps in a fresh one that covers every current output.
+pile's Odyssey G95NC drops off the bus when DPMS turns it off and comes back
+as a new output when it wakes. Two things went wrong with that, and Hyprland
+announces the reconnect on its event socket, where this hears it:
+
+- gtklock draws its lock surface on the outputs that exist when it starts,
+  and put nothing on the returning one: the session stayed locked with no
+  password prompt to type into (2026-10-12). If gtklock is running,
+  `lock-screen --relock` swaps in a fresh one that covers every output.
+  (hyprlock covers new outputs itself.)
+
+- While the monitor is gone Hyprland keeps the workspaces on its FALLBACK
+  stand-in, and the returning monitor is given a new workspace, the first
+  unused number: 12, with 1-10 persistent, so the bar grew a "12" after every
+  lock (2026-12-06). It is put back on the workspace it showed before it went,
+  if that still exists and Hyprland's new one is empty.
 
 Started once per session from hyprland.lua; exits with Hyprland.
 """
+import json
 import os
 import select
 import socket
 import subprocess
+import time
 
 SETTLE = 2.0    # a waking monitor can drop and return more than once
+FRESH = 1.0     # a workspace switch this close before a monitor left is Hyprland's own shuffle
+
+
+def hyprctl(*args):
+    try:
+        return subprocess.run(["hyprctl", *args], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def query(what):
+    try:
+        return json.loads(hyprctl("-j", what) or "[]")
+    except ValueError:
+        return []
+
+
+def focus_workspace(ws):
+    # Lua configs (Hyprland 0.55+) dispatch Lua; hyprlang ones take the old form.
+    if hyprctl("dispatch", f"hl.dsp.focus({{ workspace = {ws} }})").strip() != "ok":
+        hyprctl("dispatch", "workspace", str(ws))
+
+
+# monitor name -> [(workspace id, when it was switched to)], the last two
+shown = {m["name"]: [(m["activeWorkspace"]["id"], 0.0)] for m in query("monitors")}
+focused = next((m["name"] for m in query("monitors") if m.get("focused")), None)
+left = {}       # monitor name -> the workspace it showed when it went
+returned = set()
 
 sock_path = os.path.join(os.environ["XDG_RUNTIME_DIR"], "hypr",
                          os.environ["HYPRLAND_INSTANCE_SIGNATURE"], ".socket2.sock")
@@ -30,6 +69,17 @@ while True:
         # quiet for SETTLE seconds since the last monitor came back
         pending = False
         subprocess.run([os.path.expanduser("~/.local/bin/lock-screen"), "--relock"])
+        monitors = {m["name"]: m for m in query("monitors")}
+        workspaces = {w["id"]: w for w in query("workspaces")}
+        for name in returned:
+            want = left.pop(name, None)
+            mon = monitors.get(name)
+            if want is None or mon is None:
+                continue
+            now = mon["activeWorkspace"]["id"]
+            if now != want and want in workspaces and workspaces.get(now, {}).get("windows", 0) == 0:
+                focus_workspace(want)
+        returned.clear()
         continue
     data = sock.recv(4096)
     if not data:
@@ -37,7 +87,24 @@ while True:
     buf += data
     *lines, buf = buf.split(b"\n")
     for line in lines:
-        event, _, name = line.decode(errors="replace").partition(">>")
+        event, _, arg = line.decode(errors="replace").partition(">>")
+        if event == "focusedmonv2":                  # MONITOR,WORKSPACEID
+            focused = arg.split(",")[0]
+        elif event == "workspacev2" and focused:     # ID,NAME on the focused monitor
+            try:
+                ws = int(arg.split(",")[0])
+            except ValueError:
+                continue
+            shown[focused] = (shown.get(focused, []) + [(ws, time.monotonic())])[-2:]
+        elif event == "monitorremoved" and arg != "FALLBACK":
+            seen = shown.get(arg, [])
+            # A switch in the last moment before it went is Hyprland moving
+            # things off the monitor, not the user: keep the one before it.
+            if len(seen) == 2 and time.monotonic() - seen[-1][1] < FRESH:
+                seen = seen[:1]
+            if seen:
+                left.setdefault(arg, seen[-1][0])
         # FALLBACK is Hyprland's stand-in while no real output is connected
-        if event == "monitoradded" and name != "FALLBACK":
+        elif event == "monitoradded" and arg != "FALLBACK":
+            returned.add(arg)
             pending = True
