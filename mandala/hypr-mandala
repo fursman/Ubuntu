@@ -1,7 +1,7 @@
 #!/bin/bash
 # hypr-mandala -- show the mandala fullscreen until a key is pressed.
 #
-#   hypr-mandala [MONITOR] [--text|--picture] [--scale N] [--fps N] [--at SECONDS] [-- mpv options...]
+#   hypr-mandala [MONITOR] [--text|--picture] [--scale N] [--fps N] [--at SECONDS] [--image N|--classic] [-- mpv options...]
 #
 #   MONITOR  the output to cover (default: wherever the compositor puts it)
 #   --text / --picture
@@ -13,12 +13,16 @@
 #            where the characters are always drawn at full size anyway.
 #   --fps    frames a second. Default 60 on mains, 30 on battery.
 #   --at     where in the loop to begin (default: somewhere new each time)
+#   --image  the wheel made from this picture in images/: its number, from 1,
+#            or part of its name (default: one of them, a different one each time)
+#   --classic
+#            the drawn wheel instead of one made from a picture
 #
 # The window's app id is "screensaver", so the compositor rule that makes the
 # terminal screensaver fullscreen applies to this one too. Any key ends it.
 set -u
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
-MON=""; SCALE=""; FPS=""; AT=""; MODE=""
+MON=""; SCALE=""; FPS=""; AT=""; MODE=""; IMAGE=""; CLASSIC=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --monitor) MON="$2"; shift 2 ;;
@@ -27,8 +31,10 @@ while [ $# -gt 0 ]; do
         --at)      AT="$2"; shift 2 ;;
         --text)    MODE=text; shift ;;
         --picture) MODE=picture; shift ;;
+        --image)   IMAGE="$2"; shift 2 ;;
+        --classic) CLASSIC=1; shift ;;
         --)        shift; break ;;
-        -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
         -*) echo "hypr-mandala: unknown option $1" >&2; exit 2 ;;
         *)  MON="$1"; shift ;;
     esac
@@ -47,11 +53,36 @@ else
     : "${SCALE:=1.5}" "${FPS:=60}"
 fi
 
-GLSL="$HERE/build/mandala.glsl"
-[ "$MODE" = text ] && GLSL="$HERE/build/mandala-ascii.glsl"
-if [ ! -f "$GLSL" ] || [ "$HERE/mandala.py" -nt "$GLSL" ] || [ "$HERE/mandala.glsl.in" -nt "$GLSL" ] \
-    || [ "$HERE/ascii.glsl.in" -nt "$GLSL" ] \
-    || [ "${XDG_CONFIG_HOME:-$HOME/.config}/screensaver/words" -nt "$GLSL" ]; then
+# Which wheel: one made from a picture in images/, or with --classic (or no
+# pictures) the drawn one.
+PICTURE=""
+if [ "$CLASSIC" -eq 0 ]; then
+    mapfile -t PICTURES < <(find "$HERE/images" -maxdepth 1 -type f \
+        \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) ! -name "*'*" 2>/dev/null | sort)
+    if [[ "$IMAGE" =~ ^[0-9]+$ ]] && [ "$IMAGE" -ge 1 ] && [ "$IMAGE" -le "${#PICTURES[@]}" ]; then
+        PICTURE="${PICTURES[10#$IMAGE - 1]}"
+    elif [ -n "$IMAGE" ]; then
+        for p in "${PICTURES[@]}"; do
+            [[ "$(basename "$p")" == *"$IMAGE"* ]] && { PICTURE="$p"; break; }
+        done
+        [ -n "$PICTURE" ] || { echo "hypr-mandala: no picture '$IMAGE' in $HERE/images" >&2; exit 2; }
+    elif [ "${#PICTURES[@]}" -gt 0 ]; then
+        PICTURE="${PICTURES[RANDOM % ${#PICTURES[@]}]}"
+    fi
+fi
+
+GLSL="$HERE/build/${PICTURE:+image-}mandala"
+[ "$MODE" = text ] && GLSL="$GLSL-ascii"
+GLSL="$GLSL.glsl"
+# What rings.py found in the picture, as the shader's parameters.
+TOLD="$HERE/build/$(basename "$PICTURE").opts"
+stale=0
+for src in "$HERE"/mandala.py "$HERE"/rings.py "$HERE"/*.glsl.in \
+    "${XDG_CONFIG_HOME:-$HOME/.config}/screensaver/words"; do
+    [ "$src" -nt "$GLSL" ] && stale=1
+done
+if [ ! -f "$GLSL" ] || [ "$stale" = 1 ] \
+    || { [ -n "$PICTURE" ] && { [ ! -f "$TOLD" ] || [ "$PICTURE" -nt "$TOLD" ]; }; }; then
     python3 "$HERE/mandala.py" build >/dev/null || exit 1
 fi
 
@@ -65,10 +96,22 @@ PERIOD=$(sed -n 's/^PERIOD = \([0-9]*\).*/\1/p' "$HERE/mandala.py")
 [ -n "$AT" ] || AT=$(( RANDOM * 32768 + RANDOM ))
 AT=$(( ${AT%.*} % ${PERIOD:-1800} ))
 
+# The video the shader draws on: black, or the picture, square, in the
+# middle of black. A still picture has no clock, so it is looped as video.
+OPTS="T0=$AT"
+if [ -n "$PICTURE" ]; then
+    SIDE=$(( W < H ? W : H ))
+    FILE=${PICTURE//\\/\\\\}; FILE=${FILE//:/\\:}
+    INPUT="av://lavfi:movie='$FILE',scale=$SIDE:$SIDE:flags=lanczos,pad=$W:$H:(ow-iw)/2:(oh-ih)/2:black,format=rgb0,loop=loop=-1:size=1,fps=$FPS"
+    OPTS="$OPTS,$(cat "$TOLD")"
+else
+    INPUT="av://lavfi:color=c=black:s=${W}x${H}:r=${FPS}"
+fi
+
 exec mpv --no-config --really-quiet --no-audio --vo=gpu-next \
     --wayland-app-id=screensaver --fullscreen ${MON:+--fs-screen-name="$MON"} \
     --no-osc --osd-level=0 --no-border --cursor-autohide=always --stop-screensaver=no \
     --input-default-bindings=no --input-conf="$HERE/input.conf" \
     --video-sync=display-resample --keepaspect=no --scale=catmull_rom --dither-depth=no \
-    --glsl-shaders="$GLSL" --glsl-shader-opts=T0="$AT" \
-    "$@" "av://lavfi:color=c=black:s=${W}x${H}:r=${FPS}"
+    --glsl-shaders="$GLSL" --glsl-shader-opts="$OPTS" \
+    "$@" "$INPUT"

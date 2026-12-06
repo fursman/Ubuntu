@@ -1,17 +1,28 @@
 #!/usr/bin/env python3
 """hypr-mandala: the desktop's screensaver, a mandala written as one GPU shader for mpv.
 
-    mandala.py build                     write build/mandala.glsl
+    mandala.py build                     write the shaders to build/
     mandala.py still <seconds> <out.png> [WxH]
                                          render one moment off-screen (ffmpeg + libplacebo);
                                          still-smooth does the same without the text pass
     mandala.py sheet <out.png> <seconds>...
                                          several moments side by side
+    mandala.py gallery <out.png> [seconds]
+                                         one moment of every picture in images/
+
+    --image N|NAME   with still or sheet: the wheel made from that picture in
+                     images/ (by number from 1, or part of its name) instead
+                     of the drawn one
+
+There are two wheels. One is drawn: mandala.glsl.in. The other is made from a
+picture of a mandala, any of those in images/: rings.py finds the rings the
+picture is made of and image.glsl.in turns them against each other. The
+flower, the words and the finish lie over either (overlay.glsl.in).
 
 Everything that shapes the piece is in the tables below: the words, how long
 the loop is, the palettes it passes through, and how many times each ring
 turns per loop (negative turns the other way). Turns are whole numbers, which
-is what makes the loop close exactly. The drawing itself is mandala.glsl.in.
+is what makes the loop close exactly.
 
 Needs ImageMagick and numpy to build, ffmpeg (with libplacebo) for stills.
 """
@@ -142,6 +153,27 @@ RINGS = {
 FIELD_PITCH = 9.0            # how tightly the field's spirals wind
 BAND_TURNS = 300             # the rainbow bands step outward this many times per loop
 TIDE_TURNS = 90              # the slow wave of light and dark, likewise
+
+# --------------------------------------------------------------- pictures ----
+# The wheel made from a picture. Any square picture of a mandala on a dark
+# ground can be put in images/: rings.py finds its centre, its rim, how many
+# times it repeats in a turn, and the seams between its rings.
+PICTURES = os.path.join(HERE, "images")
+FIT = 0.96                   # where the picture's rim sits (1 = the top and bottom edge)
+RING_TURNS = (16, -12, 9, -7, 5)     # turns per loop for each ring, centre outward
+SHADOW = 0.45                # how dark a shadow each ring throws on the one outside it,
+SHADOW_REACH = 0.03          # and how far it falls (1 = half the picture)
+BACK_SCALE = 2.3             # the wheel that stands behind the wheel: how many times larger,
+BACK_TURNS = -2              # its turns per loop,
+BACK_LIGHT = 0.30            # and how bright
+COLOUR_GRIP = 0.70           # how far the picture's own hues give way to the palette's: 0 not at all, 1 wholly
+COLOUR_TURNS = 12            # times per loop the hues travel right round the palette
+COLOUR_SPREAD = 0.5          # how much further round they are at the rim than at the centre
+COLOUR_DEPTH = 1.35          # saturation, against the picture's own: 1 leaves it alone
+TEXT_LIGHT = 2.2             # as text, a picture is given this much more light (a lighter picture less),
+TEXT_CONTRAST = 1.3          # this much more contrast (1 is none)
+TEXT_DEPTH = 1.3             # and this much more colour again
+PICTURE_FLOWER = 0.6         # the ghost flower over a picture, as a share of FLOWER_STRENGTH
 
 # -------------------------------------------------------------- lettering ----
 TEX_W, TEX_H = 1024, 512
@@ -300,9 +332,100 @@ def _vec3(hexcol):
     return "vec3(%.4f, %.4f, %.4f)" % tuple(int(hexcol[i:i + 2], 16) / 255 for i in (0, 2, 4))
 
 
-def shader(pts_default=0.0, ascii_mode=False):
-    """The picture. With ascii_mode the text pass is appended and the small
-    line is left for it to type."""
+def pictures():
+    """The pictures in images/, in order."""
+    try:
+        names = sorted(os.listdir(PICTURES))
+    except OSError:
+        return []
+    return [os.path.join(PICTURES, n) for n in names if n.lower().endswith((".jpg", ".jpeg", ".png"))]
+
+
+def picture(which):
+    """One of them: by number from 1, or by part of its name."""
+    found = pictures()
+    if str(which).isdigit() and 1 <= int(which) <= len(found):
+        return found[int(which) - 1]
+    for p in found:
+        if str(which) in os.path.basename(p):
+            return p
+    sys.exit("mandala.py: no picture %r in %s" % (which, PICTURES))
+
+
+_SEAMS = 4                   # the shader has room for this many seams, so one more ring
+_NO_WHEEL = dict(CX=0.5, CY=0.5, RIM=0.93, FOLD=12.0, LIGHT=0.36)
+
+
+def _opts(path):
+    return os.path.join(HERE, "build", os.path.basename(path) + ".opts")
+
+
+def wheel(path):
+    """What the shader is told about a picture: its centre, rim, repeat and
+    how light it is, and each seam as a middle radius and a few harmonics (rings.py). A seam
+    the picture does not have is put far outside it. Finding them takes a
+    couple of seconds, so the answer is kept in build/ as the very string the
+    launcher hands to mpv."""
+    import rings
+    kept = _opts(path)
+    if os.path.exists(kept) and os.path.getmtime(kept) >= max(os.path.getmtime(path), os.path.getmtime(rings.__file__)):
+        with open(kept, encoding="ascii") as f:
+            return {k: float(v) for k, v in (kv.split("=") for kv in f.read().strip().split(","))}
+    info = rings.analyse(path)
+    values = dict(CX=info["centre"][0], CY=info["centre"][1], RIM=info["rim"], FOLD=float(max(info["fold"], 1)),
+                  LIGHT=info["light"])
+    for k in range(_SEAMS):
+        mid, a, b = info["seams"][k] if k < len(info["seams"]) else (9.0, [0.0] * rings.HARMONICS, [0.0] * rings.HARMONICS)
+        values["S%dM" % k] = mid
+        for j in range(rings.HARMONICS):
+            values["S%dA%d" % (k, j + 1)] = a[j]
+            values["S%dB%d" % (k, j + 1)] = b[j]
+    os.makedirs(os.path.dirname(kept), exist_ok=True)
+    with open(kept, "w", encoding="ascii") as f:
+        f.write(",".join("%s=%.5f" % kv for kv in values.items()) + "\n")
+    return values
+
+
+def _wheel_values(path):
+    """The picture's part of the shader: its parameters, with this picture's
+    values as their defaults (a still has no other way to be told them), and
+    the code that reads a seam out of them."""
+    import rings
+    assert rings.HARMONICS == 4, "image.glsl.in holds a seam's harmonics in a vec4"
+    assert len(RING_TURNS) == _SEAMS + 1
+    values = dict(_NO_WHEEL)
+    for k in range(_SEAMS):
+        values["S%dM" % k] = 9.0
+        for j in range(1, 5):
+            values["S%dA%d" % (k, j)] = values["S%dB%d" % (k, j)] = 0.0
+    if path:
+        values.update(wheel(path))
+    params = "".join("//!PARAM %s\n//!TYPE float\n//!MINIMUM -100.0\n//!MAXIMUM 100.0\n%.5f\n\n" % kv
+                     for kv in values.items())
+    cases = []
+    for k in range(_SEAMS):
+        vec = lambda c: "vec4(%s)" % ", ".join("S%d%s%d" % (k, c, j) for j in range(1, 5))
+        cases.append("%s{ mid = S%dM; a = %s; b = %s; }" % (
+            "if (k == %d) " % k if k < _SEAMS - 1 else "", k, vec("A"), vec("B")))
+    return {
+        "WHEEL_PARAMS": params,
+        "SEAM_CASES": "    " + "\n    else ".join(cases),
+        "NSEAMS": _SEAMS, "NRINGS": _SEAMS + 1,
+        "RING_TURNS": "\n".join("    turned[%d] = %d.0 * ph;" % (i, n) for i, n in enumerate(RING_TURNS)),
+        "FIT": "%.3f" % FIT, "SHADOW": "%.3f" % SHADOW, "SHADOW_REACH": "%.4f" % SHADOW_REACH,
+        "BACK_SCALE": "%.3f" % BACK_SCALE, "BACK_TURNS": int(BACK_TURNS), "BACK_LIGHT": "%.3f" % BACK_LIGHT,
+        "COLOUR_GRIP": "%.3f" % COLOUR_GRIP, "COLOUR_TURNS": int(COLOUR_TURNS),
+        "COLOUR_SPREAD": "%.3f" % COLOUR_SPREAD, "PICTURE_FLOWER": "%.3f" % PICTURE_FLOWER,
+        "COLOUR_DEPTH": "%.3f" % COLOUR_DEPTH, "TEXT_LIGHT": "%.3f" % TEXT_LIGHT,
+        "TEXT_CONTRAST": "%.3f" % TEXT_CONTRAST, "TEXT_DEPTH": "%.3f" % TEXT_DEPTH,
+    }
+
+
+def shader(pts_default=0.0, ascii_mode=False, from_picture=False, picture_path=None):
+    """The drawn wheel, or with from_picture the wheel made from a picture
+    (picture_path's, if one is given, as the parameters' defaults). With
+    ascii_mode the text pass is appended and the small line is left for it to
+    type."""
     field, rows = lettering()
     tex_hex = (field * 255 + 0.5).astype(np.uint8).tobytes().hex()
     pal_rows = []
@@ -333,7 +456,10 @@ def shader(pts_default=0.0, ascii_mode=False):
     for name, (fold, turns) in RINGS.items():
         values[name + "_N"] = fold
         values[name + "_TURNS"] = turns
-    src = open(os.path.join(HERE, "mandala.glsl.in"), encoding="utf-8").read()
+    if from_picture:
+        values.update(_wheel_values(picture_path))
+    read = lambda name: open(os.path.join(HERE, name), encoding="utf-8").read()
+    src = read("image.glsl.in" if from_picture else "mandala.glsl.in").replace("$OVERLAY", read("overlay.glsl.in"))
     out = string.Template(src).substitute(values)
     if ascii_mode:
         text, _ = ascii_pass(rows)
@@ -341,50 +467,84 @@ def shader(pts_default=0.0, ascii_mode=False):
     return out
 
 
-def build(path=None, pts_default=0.0, ascii_mode=None):
-    """Write the shader. With no path, both forms are written to build/:
-    mandala.glsl (the picture) and mandala-ascii.glsl (the picture as text)."""
-    if path is None:
-        os.makedirs(os.path.join(HERE, "build"), exist_ok=True)
-        for name, mode in (("mandala.glsl", False), ("mandala-ascii.glsl", True)):
-            with open(os.path.join(HERE, "build", name), "w", encoding="utf-8") as f:
-                f.write(shader(pts_default, mode))
-        return os.path.join(HERE, "build")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(shader(pts_default, ASCII if ascii_mode is None else ascii_mode))
-    return path
+def build():
+    """Write to build/ everything the launcher needs: each wheel as a
+    picture and as text, and what the shader is to be told about each
+    picture in images/."""
+    out = os.path.join(HERE, "build")
+    os.makedirs(out, exist_ok=True)
+    found = pictures()
+    for name, mode, from_picture in (("mandala.glsl", False, False), ("mandala-ascii.glsl", True, False),
+                                     ("image-mandala.glsl", False, True), ("image-mandala-ascii.glsl", True, True)):
+        if from_picture and not found:
+            continue
+        with open(os.path.join(out, name), "w", encoding="utf-8") as f:
+            f.write(shader(0.0, mode, from_picture))
+    for p in found:
+        wheel(p)
+    return out
 
 
-def still(seconds, out, size=None, ascii_mode=None):
+def still(seconds, out, size=None, ascii_mode=None, picture_path=None):
     """Render one moment without a window. ffmpeg has no clock to give the
-    shader, so the moment is written in as the parameter's default. As text
-    the picture is drawn small and the characters at the full size asked for."""
+    shader, so the moment is written in as the parameter's default, and so is
+    everything about the picture. As text the wheel is drawn small and the
+    characters at the full size asked for."""
     ascii_mode = ASCII if ascii_mode is None else ascii_mode
     size = size or ("2560x1600" if ascii_mode else "1280x800")
     w, h = (int(v) for v in size.split("x"))
-    src = f"{w // 2 // 2 * 2}x{h // 2 // 2 * 2}" if ascii_mode else size
+    sw, sh = (w // 2 // 2 * 2, h // 2 // 2 * 2) if ascii_mode else (w, h)
+    if picture_path:
+        side = min(sw, sh)
+        source = ["-i", picture_path]
+        prepare = f"scale={side}:{side}:flags=lanczos,pad={sw}:{sh}:(ow-iw)/2:(oh-ih)/2:black,"
+    else:
+        source = ["-f", "lavfi", "-i", f"color=c=black:s={sw}x{sh}:r=30"]
+        prepare = ""
     with tempfile.TemporaryDirectory() as tmp:
-        glsl = build(os.path.join(tmp, "m.glsl"), pts_default=float(seconds), ascii_mode=ascii_mode)
+        glsl = os.path.join(tmp, "m.glsl")
+        with open(glsl, "w", encoding="utf-8") as f:
+            f.write(shader(float(seconds), ascii_mode, bool(picture_path), picture_path))
         subprocess.run(
-            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
-             "-i", f"color=c=black:s={src}:r=30", "-vf",
-             f"libplacebo=w={w}:h={h}:format=gbrp:custom_shader_path={glsl},format=rgb24", "-frames:v", "1",
-             "-update", "1", out], check=True)
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *source, "-vf",
+             f"{prepare}libplacebo=w={w}:h={h}:format=gbrp:custom_shader_path={glsl},format=rgb24",
+             "-frames:v", "1", "-update", "1", out], check=True)
+
+
+def _montage(shots, out):
+    subprocess.run(["magick", "montage", *shots, "-tile", "2x", "-geometry", "+4+4",
+                    "-background", "black", out], check=True)
 
 
 def main(argv):
-    if len(argv) >= 2 and argv[1] == "build":
+    argv = list(argv)
+    chosen = None
+    if "--image" in argv:
+        i = argv.index("--image")
+        if i + 1 >= len(argv):
+            sys.exit(__doc__)
+        chosen = picture(argv[i + 1])
+        del argv[i:i + 2]
+    small = "1920x1200" if ASCII else "960x600"
+    if len(argv) == 2 and argv[1] == "build":
         print(build())
-    elif len(argv) >= 4 and argv[1] in ("still", "still-smooth"):
-        still(float(argv[2]), argv[3], *(argv[4:5]), ascii_mode=None if argv[1] == "still" else False)
+    elif len(argv) in (4, 5) and argv[1] in ("still", "still-smooth"):
+        still(float(argv[2]), argv[3], *argv[4:5], ascii_mode=None if argv[1] == "still" else False,
+              picture_path=chosen)
     elif len(argv) >= 4 and argv[1] == "sheet":
         with tempfile.TemporaryDirectory() as tmp:
             shots = []
             for i, s in enumerate(argv[3:]):
                 shots.append(os.path.join(tmp, f"{i}.png"))
-                still(float(s), shots[-1], "1920x1200" if ASCII else "960x600")
-            subprocess.run(["magick", "montage", *shots, "-tile", "2x", "-geometry", "+4+4",
-                            "-background", "black", argv[2]], check=True)
+                still(float(s), shots[-1], small, picture_path=chosen)
+            _montage(shots, argv[2])
+    elif len(argv) in (3, 4) and argv[1] == "gallery":
+        with tempfile.TemporaryDirectory() as tmp:
+            shots = []
+            for i, p in enumerate(pictures()):
+                shots.append(os.path.join(tmp, f"{i}.png"))
+                still(float(argv[3]) if len(argv) == 4 else 0.0, shots[-1], small, picture_path=p)
+            _montage(shots, argv[2])
     else:
         sys.exit(__doc__)
 
