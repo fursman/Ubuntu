@@ -139,6 +139,38 @@ def arm_slope(grid, edge_cols):
     return float(np.polyfit(i, m, 1)[0])
 
 
+def slim_left_arm(grid, gx, taper=0.6):
+    """The left forearm, past the top of its arch, falls away underneath
+    faster than along its top, so drawn whole on a wide screen it fans out
+    into a wedge. Held to an underside that runs with its top, narrowing a
+    little (taper: the underside's slope as a share of the top's), each
+    shortened row ending in a big dot as the picture's own rows do."""
+    import numpy as np
+    g = grid.copy()
+    rows, cols = g.shape
+    left = [c for c in range(int(gx)) if g[:, c].any()]
+    if len(left) < 4:
+        return g
+    top = {c: int(np.flatnonzero(g[:, c])[0]) for c in left}
+    peak = min(left, key=lambda c: (top[c], c))      # leftmost column of the arch's top
+    outer = [c for c in left if c <= peak]
+    if len(outer) < 3:
+        return g
+    slope = -np.polyfit(outer, [top[c] for c in outer], 1)[0]   # rows dropped per column, going left
+    if slope <= 0:
+        return g
+    floor_at_peak = int(np.flatnonzero(g[:, peak])[-1])
+    for c in range(peak):
+        limit = floor_at_peak + taper * slope * (peak - c)
+        g[int(np.floor(limit)) + 1:, c] = 0
+    # the new ends of the rows that were cut: an outline dot, like the rest
+    for r in range(rows):
+        run = np.flatnonzero(g[r, :peak])
+        if len(run) and grid[r, run[-1] + 1:peak].any():
+            g[r, run[-1]] = 2
+    return g
+
+
 def extended(grid, gx, gy, cols_out, rows_out):
     """The grid on a wider canvas with (gx, gy) at its middle: inside the
     picture its own dots; past its left and right edges the arm's last
@@ -212,6 +244,7 @@ def make(wallpaper):
     from PIL import Image
     grid, (px, x0), (py, y0), src, drop = read_grid(wallpaper)
     gx, gy = gap(grid)
+    grid = slim_left_arm(grid, gx)
     # Zoomed so the hands, measured from the gap up and down, fill FILL of
     # the height: on 32:9 that is about the whole picture, on 16:9 the two
     # hands close up, and the arms barely need carrying on anywhere.
