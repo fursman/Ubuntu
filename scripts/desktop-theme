@@ -15,7 +15,9 @@ A theme is a directory holding `colors.toml` in omarchy's format, so every
 omarchy theme (https://github.com/basecamp/omarchy/tree/master/themes) and the
 community ones built for it work unchanged. Optional extras in that directory:
 `backgrounds/` (wallpapers, used while the theme is on) and `icons.theme` (a
-Yaru accent such as "Yaru-purple", which also picks the GTK theme).
+Yaru accent such as "Yaru-purple", which also picks the GTK theme). omarchy's
+own themes no longer carry their wallpapers: `sync` fetches them from
+omarchy-themes-backgrounds into ~/.local/share/desktop-theme/omarchy-backgrounds.
 
 Themes are looked up, first match wins, in:
     ~/.config/desktop-theme/themes/<name>       your own
@@ -53,6 +55,11 @@ STATE_DIR = STATE / "desktop-theme"
 CURRENT_FILE = STATE_DIR / "current"
 OMARCHY_DIR = SHARE_DIR / "omarchy"
 OMARCHY_URL = "https://github.com/basecamp/omarchy.git"
+# Since late 2026 omarchy keeps its themes' wallpapers in a repo of their own,
+# one directory per theme (omarchy b20666c "Ship the theme backgrounds from
+# omarchy-themes-backgrounds"); `sync` fetches it beside the themes.
+OMARCHY_BG_DIR = SHARE_DIR / "omarchy-backgrounds"
+OMARCHY_BG_URL = "https://github.com/omacom/omarchy-themes-backgrounds.git"
 DEFAULT_THEME = "dracula"
 
 THEME_ROOTS = [USER_DIR / "themes", SHARE_DIR / "themes", OMARCHY_DIR / "themes"]
@@ -200,10 +207,14 @@ def current_name():
 
 
 def backgrounds(theme_dir):
-    d = theme_dir / "backgrounds"
-    if not d.is_dir():
-        return []
-    return sorted(p for p in d.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXT)
+    """A theme's wallpapers: its own backgrounds/, or for one of omarchy's,
+    which no longer carry theirs, the same name in omarchy's backgrounds repo."""
+    for d in (theme_dir / "backgrounds", OMARCHY_BG_DIR / theme_dir.name):
+        found = sorted(p for p in d.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXT) \
+            if d.is_dir() else []
+        if found:
+            return found
+    return []
 
 
 def icon_choice(theme_dir, mode):
@@ -464,7 +475,46 @@ def cmd_sync():
               and run(*git, "sparse-checkout", "set", "themes", timeout=None))
     if not ok:
         sys.exit("desktop-theme: fetching omarchy's themes failed")
+    # Their wallpapers (~115 MB), a shallow clone of their own repo.
+    bg_git = ["git", "-C", str(OMARCHY_BG_DIR)]
+    if (OMARCHY_BG_DIR / ".git").is_dir():
+        for stale in (OMARCHY_BG_DIR / ".git").rglob("*.lock"):
+            stale.unlink(missing_ok=True)
+        if not run(*bg_git, "rev-parse", "-q", "--verify", "HEAD"):
+            shutil.rmtree(OMARCHY_BG_DIR)
+    if (OMARCHY_BG_DIR / ".git").is_dir():
+        ok = run(*bg_git, "pull", "--ff-only", "-q", timeout=None)
+    else:
+        ok = run("git", "clone", "-q", "--depth", "1", OMARCHY_BG_URL, str(OMARCHY_BG_DIR), timeout=None)
+    if not ok:
+        print("desktop-theme: fetching omarchy's wallpapers failed", file=sys.stderr)
+    relink_wallpaper()
     print(f"{len(theme_dirs())} themes available")
+
+
+def relink_wallpaper():
+    """The wallpaper link pointing at a file a sync took away (omarchy moving
+    its wallpapers): point it at the file of the same name where the theme's
+    wallpapers are now, and bring the lock screen's background along."""
+    link = STATE_DIR / "wallpaper"
+    if not link.is_symlink() or link.exists():
+        return
+    name = Path(os.readlink(link)).name
+    try:
+        pool = backgrounds(find_theme(current_name()))
+    except SystemExit:
+        return
+    for img in pool:
+        if img.name == name:
+            tmp = link.with_name(link.name + ".tmp")
+            tmp.unlink(missing_ok=True)
+            tmp.symlink_to(img)
+            os.replace(tmp, link)
+            lb = HOME / ".local/bin/lock-background"
+            if lb.exists():
+                run(str(lb), str(img), timeout=60)
+            print(f"wallpaper: now {img}")
+            return
 
 
 def thumbnail(img):
