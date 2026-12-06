@@ -487,8 +487,9 @@ for f in hyprlock-local.conf hypridle-local.conf; do
     [ -f "$HOME/.config/hypr/$f" ] && info "-> ~/.config/hypr/$f (machine-local, kept; used instead)"
 done
 
-# How long before the screensaver, and before the lock, is a machine's own
-# choice: hypridle.conf sources this file for the two delays. Created once,
+# How long before the screensaver, before the lock, and before a locked screen
+# goes dark is a machine's own choice: hypridle.conf sources this file for the
+# delays. Created once,
 # never rewritten.
 IDLE_LOCAL="$HOME/.config/hypr/idle-local.conf"
 if [ -f "$IDLE_LOCAL" ]; then
@@ -503,8 +504,10 @@ else
 $screensaver_after = 120
 # the screen locks and goes dark
 $lock_after = 3600
+# a locked screen goes dark again after this long without input
+$blank_locked_after = 60
 IDLEEOF
-    info "-> ~/.config/hypr/idle-local.conf (created: screensaver at 2 min, lock at 60)"
+    info "-> ~/.config/hypr/idle-local.conf (created: screensaver at 2 min, lock at 60, dark when locked at 1)"
 fi
 
 # waybar reads config.jsonc, which here is a machine-local stub that includes

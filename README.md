@@ -34,8 +34,8 @@ Three scripts live here, deliberately separate:
 | Terminal | **Kitty** -- GPU-accelerated terminal (50% transparent, blurred) |
 | Launcher | **Rofi** -- Spotlight-style app launcher |
 | File Manager | **Thunar** -- lightweight file manager |
-| Lock Screen | **hyprlock** -- themed, blurred lock (gtklock where hyprlock is unavailable) |
-| Idle | **hypridle** -- screensaver at 2 min, lock and screen off at 60 (both delays yours to set), lock before sleep |
+| Lock Screen | **hyprlock** -- the wallpaper with the time, a spark between the dot-hands, and the phrase that unlocks it by voice (with the voice-assistant repo); gtklock where hyprlock is unavailable |
+| Idle | **hypridle** -- screensaver at 2 min, lock and screen off at 60, a locked screen dark again after 1 min without input (delays yours to set), lock before sleep |
 | Screensaver | **hypr-mandala** -- a slowly turning mandala drawn by a GPU shader (mpv) and shown as coloured ASCII; a **terminaltexteffects** banner where that cannot run |
 | Night light | **hyprsunset** -- warm screen on a key or a click |
 | Clipboard | **cliphist** -- clipboard history (text + images) via Rofi |
@@ -417,7 +417,7 @@ Weather comes from wttr.in, which guesses the place from your IP. Pin one with
 │   ├── hypr/hyprland.lua          # Compositor (loads env-local, polkit-local, theme, state, local)
 │   ├── hypr/hyprland.conf         # Old hyprlang config, rollback only (not updated)
 │   ├── hypr/toggles/*.lua         # Optional looks, switched with hypr-toggle
-│   ├── hypr/{hypridle,hyprlock}.conf   # hypridle's two delays: ~/.config/hypr/idle-local.conf
+│   ├── hypr/{hypridle,hyprlock}.conf   # hypridle's delays: ~/.config/hypr/idle-local.conf
 │   ├── desktop-menu/menu.json     # The system menu's tree
 │   ├── screensaver/banner.txt     # Seeded once; replace with your own art
 │   ├── screensaver/screensaver-refresh.{service,timer}  # Opt-in weekly Claude banner (installed, off)
@@ -532,7 +532,8 @@ Two details worth knowing, both learned the hard way:
 - **Machine-local Hyprland**: `~/.config/hypr/local.lua` (never overwritten)
 - **GPU config**: `~/.config/hypr/env-local.conf` (never overwritten by redeploys)
 - **Idle delays**: `~/.config/hypr/idle-local.conf` (created once, never
-  overwritten): seconds before the screensaver, and before the lock
+  overwritten): seconds before the screensaver, before the lock, and before a
+  locked screen goes dark (`$blank_locked_after`, 60 unless set there)
 - **Lock screen / idle timers**: copy `hyprlock.conf` or `hypridle.conf` to
   `hyprlock-local.conf` / `hypridle-local.conf` in `~/.config/hypr` and edit
   that; when present it is used instead, and redeploys never touch it
