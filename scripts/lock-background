@@ -139,12 +139,13 @@ def arm_slope(grid, edge_cols):
     return float(np.polyfit(i, m, 1)[0])
 
 
-def slim_left_arm(grid, gx, taper=0.6):
+def slim_left_arm(grid, gx, taper=1.25):
     """The left forearm, past the top of its arch, falls away underneath
-    faster than along its top, so drawn whole on a wide screen it fans out
-    into a wedge. Held to an underside that runs with its top, narrowing a
-    little (taper: the underside's slope as a share of the top's), each
-    shortened row ending in a big dot as the picture's own rows do."""
+    about twice as fast as along its top, so drawn whole on a wide screen it
+    fans out into a wedge. Its underside is held to `taper` times the top's
+    slope: the arm widens a little towards the edge, as the right one does
+    (about a row in six columns), and never narrows again. Each shortened
+    row ends in a big dot as the picture's own rows do."""
     import numpy as np
     g = grid.copy()
     rows, cols = g.shape
