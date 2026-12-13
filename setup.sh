@@ -665,12 +665,24 @@ fi
 # rofi's colours etc. in place on a fresh machine.
 THEME_SHARE="$HOME/.local/share/desktop-theme"
 mkdir -p "$THEME_SHARE/themes" "$THEME_SHARE/templates"
+# A shipped theme is replaced whole, so a wallpaper this repo has dropped
+# leaves the machine too.
+for t in "$SCRIPT_DIR"/themes/*/; do rm -rf "$THEME_SHARE/themes/$(basename "$t")"; done
 cp -r "$SCRIPT_DIR"/themes/. "$THEME_SHARE/themes/"
 rm -f "$THEME_SHARE"/templates/*.tpl
 cp "$SCRIPT_DIR"/configs/theme/templates/*.tpl "$THEME_SHARE/templates/"
 "$HOME/.local/bin/desktop-theme" reapply -q \
     && info "-> theme '$("$HOME/.local/bin/desktop-theme" current)' rendered ($(ls "$THEME_SHARE/templates" | wc -l) templates)" \
     || warn "desktop-theme could not render the theme"
+# If the wallpaper on show was one of those, the theme's first takes its place.
+WALLPAPER_LINK="${XDG_STATE_HOME:-$HOME/.local/state}/desktop-theme/wallpaper"
+if [ -L "$WALLPAPER_LINK" ] && [ ! -e "$WALLPAPER_LINK" ]; then
+    FIRST_WALLPAPER=$("$HOME/.local/bin/desktop-theme" wallpapers 2>/dev/null | head -1)
+    if [ -n "$FIRST_WALLPAPER" ]; then
+        "$HOME/.local/bin/wallpaper-set" "$FIRST_WALLPAPER" >/dev/null 2>&1
+        info "-> wallpaper: $(basename "$FIRST_WALLPAPER") (the one on show is no longer shipped)"
+    fi
+fi
 
 # btop picks its colours from the rendered theme file.
 BTOP_CONF="$HOME/.config/btop/btop.conf"

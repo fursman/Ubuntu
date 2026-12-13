@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  A darkroom wallpaper: the one red eye, lit from within, centred on black.
+
+  Drawn from a photograph of the film prop's faceplate (a fisheye lens in a
+  turned aluminium ring), in the darkroom's own light: every surface a shade
+  of red, the pupil the one place that is not. All vectors, so it renders at
+  any size. backgrounds/2-red-eye.jpg is this file at 5120x3200:
+
+    firefox -headless -screenshot eye.png -window-size 5120,3200 red-eye.svg
+    magick eye.png -quality 95 -sampling-factor 4:4:4 backgrounds/2-red-eye.jpg
+
+  Lengths inside the drawing are in thousandths of the glass's radius. From
+  the middle out: pupil 60, iris 155, lens elements at 330, 480 and 740, the
+  glass to 1000, the black barrel to 1130, the aluminium ring to 1300.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 5120 3200" width="5120" height="3200">
+  <defs>
+    <!-- the room: the lens throws a little red on the dark around it -->
+    <radialGradient id="room" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="2000">
+      <stop offset="0.65" stop-color="#ff1a10" stop-opacity="0.06"/>
+      <stop offset="0.80" stop-color="#ff1a10" stop-opacity="0.02"/>
+      <stop offset="1" stop-color="#ff1a10" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- aluminium, lit from above -->
+    <linearGradient id="metal" gradientUnits="userSpaceOnUse" x1="0" y1="-1300" x2="0" y2="1300">
+      <stop offset="0" stop-color="#8d1712"/>
+      <stop offset="0.45" stop-color="#4a0b08"/>
+      <stop offset="1" stop-color="#260504"/>
+    </linearGradient>
+    <!-- the ring's inner slope faces the other way, so it is lit from below -->
+    <linearGradient id="slope" gradientUnits="userSpaceOnUse" x1="0" y1="-1215" x2="0" y2="1215">
+      <stop offset="0" stop-color="#3a0806"/>
+      <stop offset="0.55" stop-color="#5c0e0a"/>
+      <stop offset="1" stop-color="#8d1611"/>
+    </linearGradient>
+    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="-600" y1="-1300" x2="600" y2="1300">
+      <stop offset="0" stop-color="#ff3c33"/>
+      <stop offset="0.5" stop-color="#7a1410"/>
+      <stop offset="1" stop-color="#2a0505"/>
+    </linearGradient>
+
+    <!-- the barrel: black, with the faintest red where the eye lights it -->
+    <radialGradient id="barrel" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1130">
+      <stop offset="0.88" stop-color="#120100"/>
+      <stop offset="0.93" stop-color="#050000"/>
+      <stop offset="1" stop-color="#020000"/>
+    </radialGradient>
+    <linearGradient id="retainer" gradientUnits="userSpaceOnUse" x1="-300" y1="-1030" x2="300" y2="1030">
+      <stop offset="0" stop-color="#a41a15"/>
+      <stop offset="0.22" stop-color="#3a0806"/>
+      <stop offset="0.6" stop-color="#1a0302"/>
+      <stop offset="1" stop-color="#3a0806"/>
+    </linearGradient>
+
+    <!-- the glass: dark, deepening to its edge -->
+    <radialGradient id="glass" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1000">
+      <stop offset="0" stop-color="#2c0402"/>
+      <stop offset="0.48" stop-color="#150201"/>
+      <stop offset="0.74" stop-color="#0a0100"/>
+      <stop offset="0.93" stop-color="#040000"/>
+      <stop offset="1" stop-color="#000000"/>
+    </radialGradient>
+    <!-- the light inside, soaking out through the elements -->
+    <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="760">
+      <stop offset="0" stop-color="#ff1c12" stop-opacity="0.95"/>
+      <stop offset="0.20" stop-color="#ff1c12" stop-opacity="0.72"/>
+      <stop offset="0.43" stop-color="#e3150d" stop-opacity="0.40"/>
+      <stop offset="0.63" stop-color="#c8100a" stop-opacity="0.17"/>
+      <stop offset="1" stop-color="#c8100a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="iris" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="155">
+      <stop offset="0" stop-color="#ff5a2a"/>
+      <stop offset="0.45" stop-color="#ff2414"/>
+      <stop offset="0.85" stop-color="#d0160d"/>
+      <stop offset="1" stop-color="#9a0e08"/>
+    </radialGradient>
+    <radialGradient id="pupil" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="64">
+      <stop offset="0" stop-color="#ffd27a"/>
+      <stop offset="0.35" stop-color="#ffa62e"/>
+      <stop offset="0.75" stop-color="#ff5a1c" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#ff2414" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- each lens element's edge catches the light on the side facing it -->
+    <linearGradient id="edge" gradientUnits="objectBoundingBox" x1="0.25" y1="0" x2="0.75" y2="1">
+      <stop offset="0" stop-color="#ff3c33" stop-opacity="0.85"/>
+      <stop offset="0.3" stop-color="#b01c17" stop-opacity="0.30"/>
+      <stop offset="0.62" stop-color="#5c0f0c" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#e0241d" stop-opacity="0.50"/>
+    </linearGradient>
+    <!-- the dome's own sheen: the room's light on the curve of the front glass -->
+    <radialGradient id="sheen" gradientUnits="userSpaceOnUse" cx="-260" cy="-700" r="900">
+      <stop offset="0" stop-color="#ff4a40" stop-opacity="0.26"/>
+      <stop offset="0.4" stop-color="#ff3c33" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#ff3c33" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vignette" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1000">
+      <stop offset="0.80" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.85"/>
+    </radialGradient>
+
+    <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="46"/></filter>
+    <filter id="softer" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="90"/></filter>
+    <filter id="spot" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="7"/></filter>
+    <filter id="haze" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="26"/></filter>
+    <filter id="hair" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="1.6"/></filter>
+
+    <clipPath id="ring-flat"><path clip-rule="evenodd"
+      d="M-1300,0a1300,1300 0 1,0 2600,0a1300,1300 0 1,0 -2600,0Z M-1215,0a1215,1215 0 1,0 2430,0a1215,1215 0 1,0 -2430,0Z"/></clipPath>
+    <clipPath id="ring-slope"><path clip-rule="evenodd"
+      d="M-1215,0a1215,1215 0 1,0 2430,0a1215,1215 0 1,0 -2430,0Z M-1130,0a1130,1130 0 1,0 2260,0a1130,1130 0 1,0 -2260,0Z"/></clipPath>
+    <clipPath id="in-glass"><circle r="1000"/></clipPath>
+  </defs>
+
+  <rect width="5120" height="3200" fill="#000000"/>
+
+  <!-- 1 unit = 1/1000 of the glass's radius; the glass is 0.384 of the picture's height across -->
+  <g transform="translate(2560 1600) scale(0.615)">
+    <circle r="2000" fill="url(#room)"/>
+
+    <!-- the aluminium ring: a flat face, then a slope down to the barrel -->
+    <circle r="1300" fill="url(#metal)"/>
+    <g clip-path="url(#ring-flat)">
+      <!-- turned metal shines in two fans, toward the light and away from it -->
+      <g filter="url(#soft)">
+        <path d="M0,0 L-520,-1500 L520,-1500 Z" fill="#e0241d" opacity="0.55"/>
+        <path d="M0,0 L-130,-1500 L210,-1500 Z" fill="#ff3c33" opacity="0.40"/>
+        <path d="M0,0 L-420,1500 L420,1500 Z" fill="#e0241d" opacity="0.20"/>
+        <path d="M0,0 L-1500,-260 L-1500,330 Z" fill="#000000" opacity="0.38"/>
+        <path d="M0,0 L1500,-330 L1500,260 Z" fill="#000000" opacity="0.38"/>
+      </g>
+      <!-- the lathe's grain, as the light picks it out: fine strokes across the face -->
+      <g fill="none" stroke-width="90">
+        <circle r="1257" stroke="#ff5348" opacity="0.07" stroke-dasharray="2.2 9.7"/>
+        <circle r="1257" stroke="#ff5348" opacity="0.06" stroke-dasharray="4.1 27.3" transform="rotate(7.3)"/>
+        <circle r="1257" stroke="#000000" opacity="0.12" stroke-dasharray="1.6 6.9" transform="rotate(3.1)"/>
+        <circle r="1257" stroke="#000000" opacity="0.09" stroke-dasharray="6.3 41.9" transform="rotate(11.7)"/>
+      </g>
+    </g>
+    <g clip-path="url(#ring-slope)">
+      <circle r="1215" fill="url(#slope)"/>
+      <g filter="url(#soft)">
+        <path d="M0,0 L-460,1500 L460,1500 Z" fill="#ff3c33" opacity="0.42"/>
+        <path d="M0,0 L-560,-1500 L560,-1500 Z" fill="#000000" opacity="0.45"/>
+      </g>
+      <g fill="none" stroke-width="90">
+        <circle r="1172" stroke="#ff5348" opacity="0.07" stroke-dasharray="2.0 8.3" transform="rotate(1.9)"/>
+        <circle r="1172" stroke="#000000" opacity="0.14" stroke-dasharray="1.5 7.7" transform="rotate(5.2)"/>
+      </g>
+    </g>
+    <!-- its edges: the outer corner, the step, and the lip over the barrel -->
+    <circle r="1297" fill="none" stroke="url(#rim)" stroke-width="6" opacity="0.9"/>
+    <circle r="1217" fill="none" stroke="#000000" stroke-width="7" opacity="0.55"/>
+    <circle r="1211" fill="none" stroke="url(#rim)" stroke-width="3.5" opacity="0.75"/>
+    <circle r="1133" fill="none" stroke="url(#rim)" stroke-width="4" opacity="0.5"/>
+
+    <!-- the barrel, and the thin ring that holds the front glass -->
+    <circle r="1130" fill="url(#barrel)"/>
+    <circle r="1090" fill="none" stroke="#000000" stroke-width="26" opacity="0.8"/>
+    <circle r="1030" fill="none" stroke="url(#retainer)" stroke-width="13"/>
+    <circle r="1042" fill="none" stroke="url(#rim)" stroke-width="2.5" opacity="0.8"/>
+    <path d="M-560,-865 A1030,1030 0 0,1 330,-976" fill="none" stroke="#ff4a40" stroke-width="10"
+      stroke-linecap="round" opacity="0.60" filter="url(#spot)"/>
+
+    <!-- the glass -->
+    <circle r="1000" fill="url(#glass)"/>
+    <g clip-path="url(#in-glass)">
+      <circle r="760" fill="url(#glow)"/>
+
+      <!-- the elements behind the front glass, each a ring with a lit edge -->
+      <g fill="none">
+        <circle r="745" stroke="#000000" stroke-width="20" opacity="0.40"/>
+        <circle r="733" stroke="url(#edge)" stroke-width="4.5" opacity="0.32"/>
+        <circle r="486" stroke="#000000" stroke-width="18" opacity="0.50"/>
+        <circle r="475" stroke="url(#edge)" stroke-width="5" opacity="0.75"/>
+        <circle r="336" stroke="#000000" stroke-width="14" opacity="0.42"/>
+        <circle r="327" stroke="url(#edge)" stroke-width="4" opacity="0.70"/>
+      </g>
+
+      <!-- the iris and the pupil -->
+      <circle r="205" fill="#ff1c12" opacity="0.38" filter="url(#haze)"/>
+      <circle r="155" fill="url(#iris)"/>
+      <circle r="155" fill="none" stroke="#5a0704" stroke-width="7" opacity="0.8"/>
+      <circle r="149" fill="none" stroke="#ff5a2a" stroke-width="2.5" opacity="0.55"/>
+      <circle r="104" fill="#ff7a2a" opacity="0.55" filter="url(#haze)"/>
+      <circle r="64" fill="url(#pupil)"/>
+
+      <!-- the front dome: its sheen, and the dark it falls into at the edge -->
+      <circle r="1000" fill="url(#sheen)"/>
+      <circle r="1000" fill="url(#vignette)"/>
+      <path d="M-640,560 A860,860 0 0,0 520,690" fill="none" stroke="#b01c17" stroke-width="16"
+        stroke-linecap="round" opacity="0.30" filter="url(#haze)"/>
+      <path d="M-380,800 A890,890 0 0,0 300,838" fill="none" stroke="#e0241d" stroke-width="5"
+        stroke-linecap="round" opacity="0.45" filter="url(#spot)"/>
+
+      <!-- one lamp, mirrored in each surface it meets: a line of spots through the middle -->
+      <ellipse cx="-262" cy="-812" rx="112" ry="40" transform="rotate(-18 -262 -812)" fill="#ff4a40" opacity="0.34" filter="url(#haze)"/>
+      <ellipse cx="-262" cy="-812" rx="34" ry="15" transform="rotate(-18 -262 -812)" fill="#ff6a5c" opacity="0.95" filter="url(#spot)"/>
+      <ellipse cx="-128" cy="-400" rx="15" ry="10" fill="#ff6a5c" opacity="0.80" filter="url(#spot)"/>
+      <ellipse cx="-128" cy="-400" rx="46" ry="30" fill="#ff3c33" opacity="0.22" filter="url(#haze)"/>
+      <ellipse cx="-84" cy="-262" rx="9" ry="7" fill="#ff8a70" opacity="0.85" filter="url(#spot)"/>
+      <ellipse cx="88" cy="372" rx="10" ry="6" fill="#ff5348" opacity="0.50" filter="url(#spot)"/>
+    </g>
+    <circle r="1000" fill="none" stroke="#000000" stroke-width="10" opacity="0.9"/>
+  </g>
+</svg>

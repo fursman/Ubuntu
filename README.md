@@ -444,7 +444,7 @@ Weather comes from wttr.in, which guesses the place from your IP. Pin one with
 │   ├── bin/{lg-start,lg-stop,8bitdo-passthrough,dump-vbios.sh}
 │   └── assets/                    # vBIOS lives here, gitignored
 ├── themes/dracula/colors.toml     # The default theme, in omarchy's format
-├── themes/darkroom/               # Red on black, with its wallpapers (and the shader that drew one)
+├── themes/darkroom/               # Red on black, with its wallpapers (and the drawings behind two)
 └── scripts/                       # Installed to ~/.local/bin
     ├── desktop-menu             # The system menu (rofi, data from menu.json + local.json)
     ├── desktop-theme            # Theme engine: list/set/next/sync, renders the templates
