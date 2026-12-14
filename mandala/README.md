@@ -11,6 +11,7 @@ looking the same from one minute to the next.
     ./hypr-mandala --classic           the drawn wheel instead
     ./hypr-mandala --picture           the smooth picture instead of text
     ./hypr-mandala --at 300            starting five minutes in
+    ./hypr-mandala --fine              the strokes coloured more finely, at several times the cost
     ./hypr-mandala --fps 15            fewer frames a second than the 25 to 30 it chooses
     ./mandala.py sheet out.png 0 300 600 900   stills, rendered off-screen (add --image 4 for a picture's wheel)
     ./mandala.py gallery out.png 300   one still of every picture
@@ -90,9 +91,11 @@ of passes, each the size of what it has to decide:
 
 On a 3440x1440 panel the wheel is worked out at 68,640 points where drawing it
 as a picture takes over a million. The four points are the four places in a
-cell the character was always chosen from, so the characters come out the
-same. `ASCII_POINTS` sets how many there are; more lets finer colour show
-within a stroke, but the average, and with it some of the characters, changes.
+cell the character was always chosen from. `ASCII_POINTS` sets how many there
+are, but more of them is a different average, and other characters. `--fine`
+leaves the characters alone and colours the strokes from 6 x 12 points
+instead; the difference takes a magnifying glass, and it costs nearly the
+whole picture again (too much for a Raspberry Pi).
 
 - **Nothing is made per screen by hand.** mpv works the grid out from the
   window it is given, and the launcher reads the panel's refresh rate. The one
@@ -101,9 +104,9 @@ within a stroke, but the average, and with it some of the characters, changes.
   `build/`. It is part of the shader, so it goes to the graphics card once.
 - **The film is only a clock**: 16 x 16 black pixels, 30 times a second or the
   nearest rate below that goes into the panel's refresh a whole number of
-  times (25 on a 75 Hz panel). Each frame is drawn once. At that rate 99 in
-  100 characters still change by one step of the ramp at a time, as they do at
-  60; below 20 they begin to jump.
+  times (25 on a 75 Hz panel). Each frame is drawn once. At that rate
+  about 99 in 100 characters still change by one step of the ramp at a time, as
+  they do at 60; below 20 they begin to jump.
 - **OpenGL ES on Mesa's drivers** (Intel, the Raspberry Pi). On Intel it takes
   a third less of the chip than Vulkan. On the Pi nothing else works: mpv on
   Vulkan draws in half the screen there, and on desktop OpenGL it leaks a file
