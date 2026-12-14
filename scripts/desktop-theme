@@ -355,6 +355,7 @@ def signal_session(name, sig, env):
 
 def reload_apps(ctx, wallpaper):
     import signal
+    import time
     env = session_env()
     if not env.get("WAYLAND_DISPLAY"):
         return    # no session (first install): everything reads the files at login
@@ -370,6 +371,22 @@ def reload_apps(ctx, wallpaper):
                 os.kill(pid, signal.SIGTERM)
             except OSError:
                 pass
+        # Wait for the old server to release its D-Bus name before spawning a
+        # replacement; otherwise the new process can fail to register
+        # org.erikreider.swayosd-server and swayosd-client calls fail silently.
+        deadline = time.monotonic() + 2.0
+        remaining = list(osd)
+        while remaining and time.monotonic() < deadline:
+            still = []
+            for pid in remaining:
+                try:
+                    os.kill(pid, 0)
+                    still.append(pid)
+                except OSError:
+                    pass
+            remaining = still
+            if remaining:
+                time.sleep(0.05)
         subprocess.Popen(["setsid", "-f", "swayosd-server"], env=env,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     gs = "org.gnome.desktop.interface"
