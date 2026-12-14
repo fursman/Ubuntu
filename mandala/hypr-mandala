@@ -7,11 +7,12 @@
 #   --text / --picture
 #            show it as coloured ASCII characters, or as the smooth picture
 #            (default: whichever ASCII in mandala.py says)
-#   --scale  draw the picture at 1/N of the panel's pixels and let mpv enlarge
-#            it. 1 is pin-sharp; the work goes with the pixel count, so 2 is a
-#            quarter of it. Default 1.5 on mains, 2 on battery; 2 as text,
-#            where the characters are always drawn at full size anyway.
-#   --fps    frames a second. Default 60 on mains, 30 on battery.
+#   --scale  (with --picture) draw the picture at 1/N of the panel's pixels and
+#            let mpv enlarge it: 1 is pin-sharp, 2 a quarter of the work.
+#            Default 1.5 on mains, 2 on battery. As text it changes nothing.
+#   --fps    frames a second. Default: the highest rate up to 30 that goes into
+#            the panel's refresh rate (60 Hz: 30, 75 Hz: 25), and up to 75 for
+#            the smooth picture on mains.
 #   --at     where in the loop to begin (default: somewhere new each time)
 #   --image  the wheel made from this picture in images/: its number, from 1,
 #            or part of its name (default: one of them, a different one each time)
@@ -34,7 +35,7 @@ while [ $# -gt 0 ]; do
         --image)   IMAGE="$2"; shift 2 ;;
         --classic) CLASSIC=1; shift ;;
         --)        shift; break ;;
-        -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,/^set -u/{/^#/p}' "$0"; exit 0 ;;
         -*) echo "hypr-mandala: unknown option $1" >&2; exit 2 ;;
         *)  MON="$1"; shift ;;
     esac
@@ -44,14 +45,22 @@ if [ -z "$MODE" ]; then
     grep -q '^ASCII = True' "$HERE/mandala.py" && MODE=text || MODE=picture
 fi
 
-# On battery it draws fewer frames, and the smooth picture on a smaller
-# canvas, so the laptop stays cool for the hour it may run.
-if grep -qs 0 /sys/class/power_supply/A*/online; then
-    : "${SCALE:=2}"; MOST=20
-else
-    : "${SCALE:=1.5}"; MOST=30
+# How it is drawn. As text a frame costs little, and at about 30 a second
+# characters still change one step at a time, as they do at 60, so that is the
+# rate on mains and battery alike. The smooth picture shows motion the
+# characters hide, so on mains it has the panel's own rate or near it; on
+# battery it has the lower rate and a smaller canvas, and is a little softer.
+MOST=30; SCALER=bilinear; OPTS=""                  # as text nothing is enlarged
+DEPTH=(--libplacebo-opts=force_low_bit_depth_fbos=yes)      # 8 bits between passes: all that reaches the screen
+if [ "$MODE" = picture ]; then
+    SCALER=catmull_rom; DEPTH=()
+    if grep -qs 0 /sys/class/power_supply/A*/online; then
+        : "${SCALE:=2}"
+    else
+        : "${SCALE:=1.5}"; MOST=75
+    fi
+    OPTS=",SCALE=$SCALE"
 fi
-SCALER=bilinear; [ "$MODE" = text ] || SCALER=catmull_rom       # as text nothing is enlarged
 
 # Which wheel: one made from a picture in images/, or with --classic (or no
 # pictures) the drawn one.
@@ -76,8 +85,8 @@ read -r W H HZ < <(hyprctl monitors -j 2>/dev/null | jq -r --arg m "$MON" \
     '[.[] | select($m == "" or .name == $m)][0] | "\(.width) \(.height) \(.refreshRate)"')
 [ -n "${HZ:-}" ] && [ "$W" != null ] || { W=2560; H=1600; HZ=60; }
 
-# A rate the panel's own is a multiple of, so every frame stays up equally
-# long: the highest that is not over 30 (or 20).
+# A rate that goes into the panel's own a whole number of times, so every
+# frame stays up equally long: the highest that is not over $MOST.
 [ -n "$FPS" ] || FPS=$(awk -v hz="$HZ" -v most="$MOST" 'BEGIN { n = int(hz / most + 0.98); printf "%.3f", hz / (n < 1 ? 1 : n) }')
 
 # What mpv is given: the wheel and the text, and with a picture the picture.
@@ -111,27 +120,24 @@ fi
 
 PERIOD=$(sed -n 's/^PERIOD = \([0-9]*\).*/\1/p' "$HERE/mandala.py")
 [ -n "$AT" ] || AT=$(( RANDOM * 32768 + RANDOM ))
-OPTS="T0=$(( ${AT%.*} % ${PERIOD:-1800} ))"
-[ "$MODE" = text ] || OPTS="$OPTS,SCALE=$SCALE"
+OPTS="T0=$(( ${AT%.*} % ${PERIOD:-1800} ))$OPTS"
 [ -n "$PICTURE" ] && OPTS="$OPTS,$(cat "$TOLD")"
 
-# The Raspberry Pi's graphics (V3D): on Vulkan mpv draws in half the screen,
-# and on desktop OpenGL it leaks a file handle with every texture upload and
-# dies at the limit. On OpenGL ES it does neither.
-API=()
-grep -qsx 'DRIVER=v3d' /sys/class/drm/card*/device/uevent /sys/class/drm/renderD*/device/uevent \
-    && API=(--gpu-api=opengl --opengl-es=yes)
+# OpenGL ES on Mesa's drivers. On Intel it takes a third less of the graphics
+# chip than Vulkan does for the same picture, and on the Raspberry Pi (V3D) it
+# is the only one that works: there Vulkan draws in half the screen, and
+# desktop OpenGL leaks a file handle with every upload until mpv dies. With
+# NVIDIA's own driver mpv chooses for itself.
+API=(--gpu-api=opengl --opengl-es=yes)
+[ -e /proc/driver/nvidia/version ] && API=()
 
-# The film is only a clock: $FPS small black frames a second, for the shader
-# to draw on. Each is drawn once (--video-sync=audio) and stays up until the
-# next, where display-resample would draw the same frame again at every
-# refresh of the panel; and the steps between passes are kept in 8 bits a
-# colour, which is what reaches the screen.
+# The film is only a clock: $FPS tiny black frames a second, for the shader to
+# draw on. --video-sync=audio draws each once and leaves it up until the next;
+# display-resample would draw it again at every refresh of the panel.
 exec mpv --no-config --really-quiet --no-audio --vo=gpu-next "${API[@]}" \
     --wayland-app-id=screensaver --fullscreen ${MON:+--fs-screen-name="$MON"} \
     --no-osc --osd-level=0 --no-border --cursor-autohide=always --stop-screensaver=no \
     --input-default-bindings=no --input-conf="$HERE/input.conf" \
-    --video-sync=audio --keepaspect=no --scale=$SCALER --dither-depth=no \
-    --libplacebo-opts=force_low_bit_depth_fbos=yes \
+    --video-sync=audio --keepaspect=no --scale=$SCALER --dither-depth=no "${DEPTH[@]}" \
     --glsl-shaders="$GLSL" --glsl-shader-opts="$OPTS" \
     "$@" "av://lavfi:color=c=black:s=16x16:r=$FPS"
