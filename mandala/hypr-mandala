@@ -1,12 +1,15 @@
 #!/bin/bash
 # hypr-mandala -- show the mandala fullscreen until a key is pressed.
 #
-#   hypr-mandala [MONITOR] [--text|--picture] [--scale N] [--fps N] [--at SECONDS] [--image N|--classic] [-- mpv options...]
+#   hypr-mandala [MONITOR] [--text|--picture] [--fine] [--scale N] [--fps N] [--at SECONDS] [--image N|--classic] [-- mpv options...]
 #
 #   MONITOR  the output to cover (default: wherever the compositor puts it)
 #   --text / --picture
 #            show it as coloured ASCII characters, or as the smooth picture
 #            (default: whichever ASCII in mandala.py says)
+#   --fine   (as text) colour the strokes from 72 points of the picture in each
+#            character instead of 4. Nearly all the work of the picture again,
+#            for a difference that takes a magnifying glass.
 #   --scale  (with --picture) draw the picture at 1/N of the panel's pixels and
 #            let mpv enlarge it: 1 is pin-sharp, 2 a quarter of the work.
 #            Default 1.5 on mains, 2 on battery. As text it changes nothing.
@@ -23,7 +26,7 @@
 # terminal screensaver fullscreen applies to this one too. Any key ends it.
 set -u
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
-MON=""; SCALE=""; FPS=""; AT=""; MODE=""; IMAGE=""; CLASSIC=0
+MON=""; SCALE=""; FPS=""; AT=""; MODE=""; FINE=""; IMAGE=""; CLASSIC=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --monitor) MON="$2"; shift 2 ;;
@@ -32,6 +35,7 @@ while [ $# -gt 0 ]; do
         --at)      AT="$2"; shift 2 ;;
         --text)    MODE=text; shift ;;
         --picture) MODE=picture; shift ;;
+        --fine)    FINE=-fine; shift ;;
         --image)   IMAGE="$2"; shift 2 ;;
         --classic) CLASSIC=1; shift ;;
         --)        shift; break ;;
@@ -91,7 +95,7 @@ read -r W H HZ < <(hyprctl monitors -j 2>/dev/null | jq -r --arg m "$MON" \
 
 # What mpv is given: the wheel and the text, and with a picture the picture.
 NAME="${PICTURE:+image-}mandala"
-[ "$MODE" = text ] && NAME="$NAME-ascii"
+[ "$MODE" = text ] && NAME="$NAME-ascii$FINE"
 SIDE=0
 if [ -n "$PICTURE" ]; then
     SIDE=$(( W < H ? W : H ))

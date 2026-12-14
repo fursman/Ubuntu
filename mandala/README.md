@@ -10,7 +10,8 @@ looking the same from one minute to the next.
     ./hypr-mandala --image 4           the wheel made from the fourth picture in images/ (or part of its name)
     ./hypr-mandala --classic           the drawn wheel instead
     ./hypr-mandala --picture           the smooth picture instead of text
-    ./hypr-mandala --scale 1 --at 300  pin-sharp, starting five minutes in
+    ./hypr-mandala --at 300            starting five minutes in
+    ./hypr-mandala --fps 15            fewer frames a second than the 25 to 30 it chooses
     ./mandala.py sheet out.png 0 300 600 900   stills, rendered off-screen (add --image 4 for a picture's wheel)
     ./mandala.py gallery out.png 300   one still of every picture
     ./rings.py images/*.jpg            what was found in each picture
@@ -58,18 +59,64 @@ turns the other way; whole numbers keep the loop exact), and for the picture
 wheels the ring speeds, the shadow, the wheel behind, and how hard the
 palette grips (`COLOUR_GRIP`: 0 leaves a picture its own colours).
 `overlay.glsl.in` is what lies over either wheel: the flower, the words and
-the finish. `ascii.glsl.in` turns the finished picture into characters. The
-launcher rebuilds when any of them changes.
+the finish. `ascii.glsl.in` turns it into characters, and `cells.glsl.in` is
+what those passes agree on: what each cell shows. The launcher rebuilds when
+any of them changes.
 
 ## As text
 
-A second pass cuts the screen into character cells (`ASCII_COLS` across) and
-puts in each the character whose weight matches the picture there, in the
-picture's colour, from a ramp of `ASCII_LEVELS` characters measured from the
-font. The great word is set by that pass itself, each giant letter built from
-its own small letter with the cells round it cleared, and the small line is
-typed straight into the grid. `ASCII = False`, or `--picture`, shows the
-smooth picture, where the small line is drawn as lettering instead.
+The screen is cut into character cells (`ASCII_COLS` across the largest 16:9
+frame that fits, each a whole number of pixels wide) and each gets the
+character whose weight matches the picture there, in the picture's colour,
+from a ramp of `ASCII_LEVELS` characters measured from the font. The great
+word is set in the same grid, each giant letter built from its own small
+letter with the cells round it cleared, and the small line is typed straight
+into it. `ASCII = False`, or `--picture`, shows the smooth picture, where the
+small line is drawn as lettering instead.
+
+## How it is kept cheap
+
+Nearly everything on the screen is the same all over a character, so it is
+decided once per character and not once per pixel. The shader is a short chain
+of passes, each the size of what it has to decide:
+
+| pass | size | what it does |
+|---|---|---|
+| CELLW | as wide as one cell | draws nothing; its width tells the others how large a cell is on this panel |
+| WHEEL | 2 x 2 points a cell | the wheel, the flower, the light round the word |
+| CELLS | one point a cell | which character, and the colour behind it |
+| INK | 2 x 2 points a cell | the colour of the strokes |
+| text | every pixel | three lookups and a mix |
+
+On a 3440x1440 panel the wheel is worked out at 68,640 points where drawing it
+as a picture takes over a million. The four points are the four places in a
+cell the character was always chosen from, so the characters come out the
+same. `ASCII_POINTS` sets how many there are; more lets finer colour show
+within a stroke, but the average, and with it some of the characters, changes.
+
+- **Nothing is made per screen by hand.** mpv works the grid out from the
+  window it is given, and the launcher reads the panel's refresh rate. The one
+  thing prepared ahead is the picture at half the panel's height, made in
+  under a second the first time a picture meets a new panel and kept in
+  `build/`. It is part of the shader, so it goes to the graphics card once.
+- **The film is only a clock**: 16 x 16 black pixels, 30 times a second or the
+  nearest rate below that goes into the panel's refresh a whole number of
+  times (25 on a 75 Hz panel). Each frame is drawn once. At that rate 99 in
+  100 characters still change by one step of the ramp at a time, as they do at
+  60; below 20 they begin to jump.
+- **OpenGL ES on Mesa's drivers** (Intel, the Raspberry Pi). On Intel it takes
+  a third less of the chip than Vulkan. On the Pi nothing else works: mpv on
+  Vulkan draws in half the screen there, and on desktop OpenGL it leaks a file
+  handle with every upload and dies after 100 seconds. With NVIDIA's driver
+  mpv chooses for itself.
+
+What is left is mostly the price of filling a screen: mpv draws the text into
+a buffer, copies it to the window, and the compositor copies it to the panel.
+Ways round that were measured on 2026-12-13 and left. A film of the whole loop
+made in advance, a few pixels a character, saves only the WHEEL pass and needs
+0.4 to 2 GB and ten minutes of work for each picture on each shape of screen.
+The same characters as real text in a terminal took more power than the old
+shader.
 
 ## Colour, the flower, the words
 
@@ -98,7 +145,7 @@ line and the small line on the next (capitals; seeded as HYPRLAND / ON
 UBUNTU). Changing them rebuilds the lettering, which takes about a minute,
 the next time the screensaver starts.
 
-Needs mpv (`--vo=gpu-next`, with its lavfi input for the pictures), and to
-rebuild: python3 with numpy, ImageMagick.
-Stills need ffmpeg with libplacebo. The lettering is Bungee (SIL Open Font
+Needs mpv (`--vo=gpu-next`, with its lavfi input for the clock), and to
+rebuild: python3 with numpy, ImageMagick, ffmpeg.
+Stills need an ffmpeg with libplacebo. The lettering is Bungee (SIL Open Font
 Licence); the characters are JetBrains Mono, read from the installed Nerd Font.

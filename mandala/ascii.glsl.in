@@ -7,7 +7,7 @@
 //           passes below can size themselves from the panel they find
 //   WHEEL   the picture, at $SUBX x $SUBY points in each cell (the pass above)
 //   CELLS   one texel per cell: which character, and the colour behind it
-//   INK     the colour of the strokes, at the same points as WHEEL
+//   INK     the colour of the strokes, at $INKX x $INKY points in each cell
 //   text    the only pass that touches every pixel: three lookups and a mix
 //
 // CELLS has a blank cell all round it, for the few pixels left over at the
@@ -37,10 +37,10 @@ $DECIDE
 // changes within the cell show through the strokes.
 vec4 hook() {
     vec2 at = floor(gl_FragCoord.xy);
-    vec2 id = floor(at / SUB);
+    vec2 id = floor(at / vec2($INKX.0, $INKY.0));
     int gi; float level, towards_white; vec3 c, back;
     decide(id, vec2(textureSize(WHEEL_raw, 0)) / SUB, c, level, gi, towards_white, back);
-    vec3 tone = mix(c, texelFetch(WHEEL_raw, ivec2(at), 0).rgb, $DETAIL);
+    vec3 tone = mix(c, texelFetch(${INK_FROM}_raw, ivec2(at), 0).rgb, $DETAIL);
     vec3 vivid = tone / max(max(tone.r, max(tone.g, tone.b)), 0.02);
     vec3 ink = towards_white < 0.0 ? vivid * (0.70 + 0.30 * level) : mix(vec3(1.0), vivid, towards_white);
     return vec4(ink, 1.0);
@@ -63,14 +63,14 @@ $SHEET_HEX
 //!HEIGHT OUTPUT.h
 //!DESC hypr-mandala: the text
 
-const vec2 SUB = vec2($SUBX.0, $SUBY.0);
+const vec2 POINTS = vec2($INKX.0, $INKY.0);                          // of ink in a cell
 vec4 hook() {
     vec2 cell = float(textureSize(CELLW_raw, 0).x) * vec2(1.0, 2.0);
     vec2 grid = vec2(textureSize(CELLS_raw, 0));                     // the blank edge included
     vec2 g = (gl_FragCoord.xy - floor((target_size - grid * cell) * 0.5)) / cell;
     vec2 id = floor(g), f = g - id;
     vec4 what = texelFetch(CELLS_raw, ivec2(id), 0);
-    vec3 ink = textureLod(INK_raw, (id - 1.0 + clamp(f, 0.5 / SUB, 1.0 - 0.5 / SUB)) / (grid - 2.0), 0.0).rgb;
+    vec3 ink = textureLod(INK_raw, (id - 1.0 + clamp(f, 0.5 / POINTS, 1.0 - 0.5 / POINTS)) / (grid - 2.0), 0.0).rgb;
     float cover = textureLod(GLYPHS, vec2((floor(what.a * 255.0 + 0.5) + clamp(f.x, 0.03, 0.97)) / $NGLYPH.0, f.y), 0.0).r;
     return vec4(mix(what.rgb, ink, cover), 1.0);
 }

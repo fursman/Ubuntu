@@ -9,6 +9,8 @@
                                          several moments side by side
     mandala.py gallery <out.png> [seconds]
                                          one moment of every picture in images/
+    mandala.py texture <picture> <side>  a picture ready for the shader, side x side
+                                         pixels, in build/ (the launcher asks for it)
 
     --image N|NAME   with still or sheet: the wheel made from that picture in
                      images/ (by number from 1, or part of its name) instead
@@ -133,6 +135,7 @@ if not os.path.exists(ASCII_FONT):
 ASCII_LEVELS = 20            # how many characters the ramp from dark to bright uses
 ASCII_DETAIL = 0.5           # 0: one colour per character; 1: the picture's own changes show through the strokes
 ASCII_POINTS = (2, 2)        # at how many points of a cell the picture is worked out, across and down
+ASCII_FINE = (6, 12)         # and for the colour within the strokes, when the launcher is given --fine
 ASCII_GAIN = 1.4             # how hard the picture drives the ramp; higher is denser and brighter
 ASCII_BACKGROUND = 0.12      # how much of the picture glows behind the characters
 SUB_TYPED = "   ".join(" ".join(w) for w in LINES[1].split())     # the small line as it is typed: O N   U B U N T U
@@ -305,7 +308,7 @@ def word_cuts():
     return [(x0 + c) / W for c in cuts], LINES[0]
 
 
-def ascii_pass(rows):
+def ascii_pass(rows, fine):
     sheet, ramp = glyph_sheet()
     cuts, letters = word_cuts()
     typed = [ord(c) - _FIRST for c in SUB_TYPED]
@@ -324,7 +327,7 @@ def ascii_pass(rows):
         "SDF_SPAN": "%.6f" % (2 * _REACH * (2 * TEXT_HALF_W) / (TEX_W * _HI)),
         "ROW_TOP": "vec2(%.5f, %.5f)" % tuple(rows[0]),
     }
-    values.update(_grid())
+    values.update(_grid(fine))
     src = _read("ascii.glsl.in").replace("$DECIDE", _read("cells.glsl.in"))
     return string.Template(src).substitute(values), "".join(chr(_FIRST + i) for i in ramp)
 
@@ -371,17 +374,27 @@ _ACROSS = "OUTPUT.w OUTPUT.w CELLW.w % - CELLW.w /"                         # wh
 _DOWN = "OUTPUT.h OUTPUT.h CELLW.w 2 * % - CELLW.w 2 * /"                   # and down it
 
 
-def _grid():
-    """The passes that go with the grid of characters, and what they share."""
-    x, y = ASCII_POINTS
-    points = dict(width="%s %d *" % (_ACROSS, x), height="%s %d *" % (_DOWN, y))
+def _points(points):
+    return dict(width="%s %d *" % (_ACROSS, points[0]), height="%s %d *" % (_DOWN, points[1]))
+
+
+def _share(points):
+    return """const vec2 SUB = vec2(%d.0, %d.0);                   // points in a cell
+vec2 cell_size() { return float(textureSize(CELLW_raw, 0).x) * vec2(1.0, 2.0); }""" % points
+
+
+def _grid(fine=False):
+    """The passes that go with the grid of characters, and what they share.
+    With fine the strokes are coloured from a second, closer look at the wheel."""
+    ink = ASCII_FINE if fine else ASCII_POINTS
+    reads = ["CELLW", "WHEEL", "LETTERS"]
     return {
-        "SUBX": x, "SUBY": y,
-        "CELLS_PASS": _hook("CELLW", "WHEEL", "LETTERS", width=_ACROSS + " 2 +", height=_DOWN + " 2 +", save="CELLS"),
-        "INK_PASS": _hook("CELLW", "WHEEL", "LETTERS", **points, save="INK"),
-        "GRID": """const vec2 SUB = vec2(%d.0, %d.0);                   // points in a cell
-vec2 cell_size() { return float(textureSize(CELLW_raw, 0).x) * vec2(1.0, 2.0); }""" % (x, y),
-        "WHEEL_PASS": _CELLW + _hook("CELLW", **points, save="WHEEL"),
+        "SUBX": ASCII_POINTS[0], "SUBY": ASCII_POINTS[1], "INKX": ink[0], "INKY": ink[1],
+        "CELLS_PASS": _hook(*reads, width=_ACROSS + " 2 +", height=_DOWN + " 2 +", save="CELLS"),
+        "INK_FROM": "FINE" if fine else "WHEEL",
+        "INK_PASS": _hook(*reads, *(["FINE"] if fine else []), **_points(ink), save="INK"),
+        "GRID": _share(ASCII_POINTS),
+        "WHEEL_PASS": _CELLW + _hook("CELLW", **_points(ASCII_POINTS), save="WHEEL"),
     }
 
 
@@ -525,7 +538,7 @@ def picture_side(w, h, ascii_mode):
     return side // 4 * 2 if ascii_mode else side
 
 
-def shader(pts_default=0.0, ascii_mode=False, from_picture=False, picture_path=None, side=None):
+def shader(pts_default=0.0, ascii_mode=False, from_picture=False, picture_path=None, side=None, fine=False):
     """The drawn wheel, or with from_picture the wheel made from a picture
     (picture_path's, if one is given, as the parameters' defaults, and the
     picture itself at side x side pixels). With ascii_mode the text passes are appended and the small line is left for it to
@@ -567,9 +580,13 @@ def shader(pts_default=0.0, ascii_mode=False, from_picture=False, picture_path=N
         values["WHEEL_PASS"] = _SMOOTH_PASS
     src = _read("image.glsl.in" if from_picture else "mandala.glsl.in").replace("$OVERLAY", _read("overlay.glsl.in"))
     src = src.replace("$WHERE", _WHERE_TEXT if ascii_mode else _WHERE_SMOOTH)
+    if ascii_mode and fine:                 # the wheel's pass once more, at the strokes' points
+        again = string.Template(src[src.index("$WHEEL_PASS"):]).safe_substitute(
+            WHEEL_PASS=_hook("CELLW", **_points(ASCII_FINE), save="FINE"), GRID=_share(ASCII_FINE))
+        src += "\n\n" + again
     out = string.Template(src).substitute(values)
     if ascii_mode:
-        text, _ = ascii_pass(rows)
+        text, _ = ascii_pass(rows, fine)
         out += "\n" + text
     if picture_path:
         out += "\n" + picture_texture(picture_path, side)
@@ -583,12 +600,12 @@ def build():
     out = os.path.join(HERE, "build")
     os.makedirs(out, exist_ok=True)
     found = pictures()
-    for name, mode, from_picture in (("mandala.glsl", False, False), ("mandala-ascii.glsl", True, False),
-                                     ("image-mandala.glsl", False, True), ("image-mandala-ascii.glsl", True, True)):
+    for base, from_picture in (("mandala", False), ("image-mandala", True)):
         if from_picture and not found:
             continue
-        with open(os.path.join(out, name), "w", encoding="utf-8") as f:
-            f.write(shader(0.0, mode, from_picture))
+        for kind, how in (("", {}), ("-ascii", dict(ascii_mode=True)), ("-ascii-fine", dict(ascii_mode=True, fine=True))):
+            with open(os.path.join(out, base + kind + ".glsl"), "w", encoding="utf-8") as f:
+                f.write(shader(from_picture=from_picture, **how))
     for p in found:
         wheel(p)
     return out
