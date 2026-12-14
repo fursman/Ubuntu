@@ -37,10 +37,12 @@ $WHEEL_PARAMS
 //!BORDER CLAMP
 $TEX_HEX
 
-//!HOOK MAIN
-//!BIND HOOKED
+$WHEEL_PASS
 //!BIND LETTERS
-//!DESC hypr-mandala from a picture
+//!BIND PICTURE
+//!DESC hypr-mandala: the wheel, from a picture
+
+$WHERE
 
 #define PI  3.14159265359
 #define TAU 6.28318530718
@@ -76,7 +78,6 @@ vec3 pal(int role) {
 // Radii here are the picture's: 1 is half its side. Angles are the picture's
 // too, before any turning.
 
-vec2 canvas;                             // the video's size, set in hook()
 float turned[$NRINGS];                   // how far each ring has turned, centre outward; set in hook()
 
 // Seam k as a short Fourier series in the picture's own repeat: its middle
@@ -99,7 +100,7 @@ float seam(int k, float angle) {
 
 vec3 picture(float r, float angle) {
     vec2 q = vec2(CX, CY) - 0.5 + 0.5 * r * vec2(cos(angle), sin(angle));   // from the picture's middle; 1 = its side
-    return HOOKED_tex(0.5 + q * min(canvas.x, canvas.y) / canvas).rgb;
+    return PICTURE_tex(0.5 + q).rgb;
 }
 
 // The wheel at u, its rings turned. px is one pixel. Alpha is how much of
@@ -158,12 +159,11 @@ vec3 through(vec3 c, float shift, vec3 ring[5]) {
 vec4 hook() {
     float t = mod(PTS + T0, PERIOD);          // T0: where in the loop this run begins
     float ph = TAU * t / PERIOD;                         // once round per loop
-    vec2 res = HOOKED_size;
-    canvas = res;
+    vec2 res = canvas_size();
     // Sized to the largest 16:9 frame that fits the screen: a wider screen
     // shows more round it, a narrower one sees all of it, smaller.
     float frame = min(res.y, res.x * 0.5625);
-    vec2 p = (HOOKED_pos - 0.5) * res / frame * 2.0;    // y down
+    vec2 p = (canvas_pos() - 0.5) * res / frame * 2.0;    // y down
     float w = 2.4 / frame;                               // a pixel, generously
 
     // The whole wheel breathes, and its space ripples a little when the piece

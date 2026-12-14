@@ -131,7 +131,8 @@ if not os.path.exists(ASCII_FONT):
     ASCII_FONT = subprocess.run(["fc-match", "-f", "%{file}", "monospace:bold"],
                                 capture_output=True, text=True).stdout.strip()
 ASCII_LEVELS = 20            # how many characters the ramp from dark to bright uses
-ASCII_DETAIL = 0.5           # 0: one colour per character; 1: the picture's own pixels show through the strokes
+ASCII_DETAIL = 0.5           # 0: one colour per character; 1: the picture's own changes show through the strokes
+ASCII_POINTS = (2, 2)        # at how many points of a cell the picture is worked out, across and down
 ASCII_GAIN = 1.4             # how hard the picture drives the ramp; higher is denser and brighter
 ASCII_BACKGROUND = 0.12      # how much of the picture glows behind the characters
 SUB_TYPED = "   ".join(" ".join(w) for w in LINES[1].split())     # the small line as it is typed: O N   U B U N T U
@@ -323,8 +324,87 @@ def ascii_pass(rows):
         "SDF_SPAN": "%.6f" % (2 * _REACH * (2 * TEXT_HALF_W) / (TEX_W * _HI)),
         "ROW_TOP": "vec2(%.5f, %.5f)" % tuple(rows[0]),
     }
-    src = open(os.path.join(HERE, "ascii.glsl.in"), encoding="utf-8").read()
+    values.update(_grid())
+    src = _read("ascii.glsl.in").replace("$DECIDE", _read("cells.glsl.in"))
     return string.Template(src).substitute(values), "".join(chr(_FIRST + i) for i in ramp)
+
+
+def _read(name):
+    with open(os.path.join(HERE, name), encoding="utf-8") as f:
+        return f.read()
+
+
+def _hook(*binds, width, height, save=None):
+    """The head of one of the shader's passes: what it reads and how large it is."""
+    return "\n".join(["//!HOOK MAIN", "//!BIND HOOKED", *("//!BIND " + b for b in binds),
+                      "//!WIDTH " + width, "//!HEIGHT " + height] + (["//!SAVE " + save] if save else []))
+
+
+# A cell's width in pixels, worked out by mpv itself from the panel it finds:
+# whole pixels, ASCII_COLS of them across the largest 16:9 frame that fits. (A
+# pass cannot keep a number for the next one, but the next one can read how
+# large it was, so this pass is as wide as a cell and draws nothing. mpv draws
+# a first frame before it knows its window; on that none of this runs.)
+_WANTED = "{frame} 0.5625 / {cols} /".format(
+    frame="OUTPUT.h OUTPUT.h OUTPUT.w 0.5625 * - OUTPUT.h OUTPUT.w 0.5625 * > * -",         # min(h, w * 9/16)
+    cols=ASCII_COLS)
+_CELLW = """//!HOOK MAIN
+//!BIND HOOKED
+//!WHEN OUTPUT.w 64 > OUTPUT.h 64 > *
+//!WIDTH 4
+//!HEIGHT 1
+//!SAVE CELLW
+//!DESC hypr-mandala: the least a cell can be
+vec4 hook() { return vec4(0.0); }
+
+//!HOOK MAIN
+//!BIND HOOKED
+//!WHEN %s 4 >
+//!WIDTH %s
+//!HEIGHT 1
+//!SAVE CELLW
+//!DESC hypr-mandala: the size of a cell
+vec4 hook() { return vec4(0.0); }
+
+""" % (_WANTED, _WANTED)
+_ACROSS = "OUTPUT.w OUTPUT.w CELLW.w % - CELLW.w /"                         # whole cells across the panel
+_DOWN = "OUTPUT.h OUTPUT.h CELLW.w 2 * % - CELLW.w 2 * /"                   # and down it
+
+
+def _grid():
+    """The passes that go with the grid of characters, and what they share."""
+    x, y = ASCII_POINTS
+    points = dict(width="%s %d *" % (_ACROSS, x), height="%s %d *" % (_DOWN, y))
+    return {
+        "SUBX": x, "SUBY": y,
+        "CELLS_PASS": _hook("CELLW", "WHEEL", "LETTERS", width=_ACROSS + " 2 +", height=_DOWN + " 2 +", save="CELLS"),
+        "INK_PASS": _hook("CELLW", "WHEEL", "LETTERS", **points, save="INK"),
+        "GRID": """const vec2 SUB = vec2(%d.0, %d.0);                   // points in a cell
+vec2 cell_size() { return float(textureSize(CELLW_raw, 0).x) * vec2(1.0, 2.0); }""" % (x, y),
+        "WHEEL_PASS": _CELLW + _hook("CELLW", **points, save="WHEEL"),
+    }
+
+
+# Where the wheel's pass is drawing. canvas_size() is the picture it believes
+# it is drawing, whose pixels set how softly its edges are drawn;
+# canvas_pos() is the place in it, 0..1.
+_WHERE_TEXT = """$GRID
+vec2 canvas_size() { return target_size * 0.5; }
+vec2 canvas_pos() {                                          // the middle of one point of one cell
+    vec2 cell = cell_size();
+    vec2 margin = floor((target_size - floor(target_size / cell) * cell) * 0.5);
+    return (margin + gl_FragCoord.xy / SUB * cell) / target_size;
+}"""
+_WHERE_SMOOTH = """vec2 canvas_size() { return target_size / SCALE; }
+vec2 canvas_pos() { return HOOKED_pos; }"""
+_SMOOTH_PASS = """//!PARAM SCALE
+//!DESC the picture is drawn at 1/SCALE of the panel's size
+//!TYPE float
+//!MINIMUM 0.25
+//!MAXIMUM 16.0
+1.0
+
+""" + _hook(width="OUTPUT.w SCALE /", height="OUTPUT.h SCALE /")
 
 
 # ------------------------------------------------------------------ build ----
@@ -421,10 +501,34 @@ def _wheel_values(path):
     }
 
 
-def shader(pts_default=0.0, ascii_mode=False, from_picture=False, picture_path=None):
+def picture_texture(path, side):
+    """A picture as a texture of the shader's own, side x side: it is handed
+    to the graphics card once, when the shader is loaded. Kept in build/."""
+    kept = os.path.join(HERE, "build", "%s-%d.tex" % (os.path.basename(path), side))
+    if not os.path.exists(kept) or os.path.getmtime(kept) < os.path.getmtime(path):
+        raw = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", path, "-vf",
+                              f"scale={side}:{side}:flags=lanczos,format=rgba", "-frames:v", "1", "-f", "rawvideo", "-"],
+                             capture_output=True, check=True).stdout
+        assert len(raw) == side * side * 4
+        os.makedirs(os.path.dirname(kept), exist_ok=True)
+        with open(kept + ".new", "w", encoding="ascii") as f:
+            f.write(f"//!TEXTURE PICTURE\n//!SIZE {side} {side}\n//!FORMAT rgba8\n//!FILTER LINEAR\n//!BORDER CLAMP\n{raw.hex()}\n")
+        os.replace(kept + ".new", kept)
+    with open(kept, encoding="ascii") as f:
+        return f.read()
+
+
+def picture_side(w, h, ascii_mode):
+    """How large a picture is wanted on a w x h panel: as text, half the
+    panel's short side; smooth, all of it."""
+    side = min(w, h)
+    return side // 4 * 2 if ascii_mode else side
+
+
+def shader(pts_default=0.0, ascii_mode=False, from_picture=False, picture_path=None, side=None):
     """The drawn wheel, or with from_picture the wheel made from a picture
-    (picture_path's, if one is given, as the parameters' defaults). With
-    ascii_mode the text pass is appended and the small line is left for it to
+    (picture_path's, if one is given, as the parameters' defaults, and the
+    picture itself at side x side pixels). With ascii_mode the text passes are appended and the small line is left for it to
     type."""
     field, rows = lettering()
     tex_hex = (field * 255 + 0.5).astype(np.uint8).tobytes().hex()
@@ -458,12 +562,17 @@ def shader(pts_default=0.0, ascii_mode=False, from_picture=False, picture_path=N
         values[name + "_TURNS"] = turns
     if from_picture:
         values.update(_wheel_values(picture_path))
-    read = lambda name: open(os.path.join(HERE, name), encoding="utf-8").read()
-    src = read("image.glsl.in" if from_picture else "mandala.glsl.in").replace("$OVERLAY", read("overlay.glsl.in"))
+    values.update(_grid())
+    if not ascii_mode:
+        values["WHEEL_PASS"] = _SMOOTH_PASS
+    src = _read("image.glsl.in" if from_picture else "mandala.glsl.in").replace("$OVERLAY", _read("overlay.glsl.in"))
+    src = src.replace("$WHERE", _WHERE_TEXT if ascii_mode else _WHERE_SMOOTH)
     out = string.Template(src).substitute(values)
     if ascii_mode:
         text, _ = ascii_pass(rows)
         out += "\n" + text
+    if picture_path:
+        out += "\n" + picture_texture(picture_path, side)
     return out
 
 
@@ -493,22 +602,15 @@ def still(seconds, out, size=None, ascii_mode=None, picture_path=None):
     ascii_mode = ASCII if ascii_mode is None else ascii_mode
     size = size or ("2560x1600" if ascii_mode else "1280x800")
     w, h = (int(v) for v in size.split("x"))
-    sw, sh = (w // 2 // 2 * 2, h // 2 // 2 * 2) if ascii_mode else (w, h)
-    if picture_path:
-        side = min(sw, sh)
-        source = ["-i", picture_path]
-        prepare = f"scale={side}:{side}:flags=lanczos,pad={sw}:{sh}:(ow-iw)/2:(oh-ih)/2:black,"
-    else:
-        source = ["-f", "lavfi", "-i", f"color=c=black:s={sw}x{sh}:r=30"]
-        prepare = ""
     with tempfile.TemporaryDirectory() as tmp:
         glsl = os.path.join(tmp, "m.glsl")
         with open(glsl, "w", encoding="utf-8") as f:
-            f.write(shader(float(seconds), ascii_mode, bool(picture_path), picture_path))
+            f.write(shader(float(seconds), ascii_mode, bool(picture_path), picture_path, picture_side(w, h, ascii_mode)))
         subprocess.run(
-            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *source, "-vf",
-             f"{prepare}libplacebo=w={w}:h={h}:format=gbrp:custom_shader_path={glsl},format=rgb24",
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=16x16:r=30",
+             "-vf", f"libplacebo=w={w}:h={h}:format=gbrp:custom_shader_path={glsl},format=rgb24",
              "-frames:v", "1", "-update", "1", out], check=True)
+
 
 
 def _montage(shots, out):
@@ -545,6 +647,8 @@ def main(argv):
                 shots.append(os.path.join(tmp, f"{i}.png"))
                 still(float(argv[3]) if len(argv) == 4 else 0.0, shots[-1], small, picture_path=p)
             _montage(shots, argv[2])
+    elif len(argv) == 4 and argv[1] == "texture":
+        picture_texture(argv[2], int(argv[3]))
     else:
         sys.exit(__doc__)
 

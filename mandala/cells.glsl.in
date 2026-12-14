@@ -1,0 +1,79 @@
+// What a cell shows, worked out from the WHEEL pass's points in it. Included
+// by the two passes of ascii.glsl.in that need to know.
+
+// positions in the glyph sheet (character code - 32)
+const int RAMP[$NRAMP] = int[$NRAMP]($RAMP);          // emptiest to fullest
+const int TYPED[$NTYPED] = int[$NTYPED]($TYPED);      // the small line
+const int WORD[$NWORD] = int[$NWORD]($WORD);          // the great word, letter by letter
+const float CUTS[$NCUTS] = float[$NCUTS]($CUTS);      // where each of its letters begins and ends
+
+// Distance to the great word's outline at a point on the panel (in pixels),
+// in the picture's units: negative inside a letter. uv is where that point
+// falls in the lettering box.
+float word(vec2 px, float frame, out vec2 uv) {
+    vec2 p = (px - 0.5 * target_size) / frame * 2.0 / $ZOOM;
+    uv = p / vec2($TEXT_HALF_W * 2.0, $TEXT_HALF_H * 2.0) + 0.5;
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > $ROW_TOP.y + 0.04) return 1.0;
+    return (0.5 - textureLod(LETTERS, uv, 0.0).r) * $SDF_SPAN;
+}
+
+// For cell id of count: c the picture there, level how light it is, gi its
+// character, back the colour behind it. towards_white is how far the words'
+// ink is from white (1 is the picture's colour); -1 for any other cell.
+void decide(vec2 id, vec2 count, out vec3 c, out float level, out int gi, out float towards_white, out vec3 back) {
+    vec2 size = target_size;
+    float frame = min(size.y, size.x * 0.5625);
+    vec2 cell = cell_size();
+    vec2 margin = floor((size - count * cell) * 0.5);
+
+    ivec2 first_point = ivec2(id * SUB);
+    c = vec3(0.0);
+    for (int y = 0; y < $SUBY; y++)
+        for (int x = 0; x < $SUBX; x++)
+            c += texelFetch(WHEEL_raw, first_point + ivec2(x, y), 0).rgb;
+    c /= SUB.x * SUB.y;
+    float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    level = pow(clamp(lum * $GAIN, 0.0, 1.0), 0.9);
+    gi = RAMP[int(level * float($NRAMP - 1) + 0.5)];
+    towards_white = -1.0;
+    back = c * $BACKGROUND;
+
+    // the small line, typed into the grid two rows under the great word
+    float row = floor((0.5 * size.y + ($WORD_FOOT - 0.5) * frame - margin.y) / cell.y) + 2.0;
+    float k = id.x - floor((count.x - float($NTYPED)) * 0.5);
+    if (id.y == row && k >= -2.0 && k < float($NTYPED) + 2.0) {
+        gi = (k >= 0.0 && k < float($NTYPED)) ? TYPED[int(k)] : 0;
+        towards_white = 0.25;
+        back = c * 0.03;
+    }
+
+    // The great word is set here too, so that it stays sharp: each giant
+    // letter is built from its own small letter, and a box of cleared cells
+    // round the word keeps anything from crowding it. The box is two
+    // characters clear at each end and a row above and below.
+    vec2 half_box = vec2($TEXT_HALF_W, $TEXT_HALF_H) * $ZOOM * frame;
+    vec2 lo = 0.5 * size + (vec2(CUTS[0], $ROW_TOP.x) - 0.5) * half_box;
+    vec2 hi = 0.5 * size + (vec2(CUTS[$NCUTS - 1], $ROW_TOP.y) - 0.5) * half_box;
+    // The first and last cells the letters fill: a cell is lettered when
+    // two of its four samples (a quarter in from each side) are inside.
+    vec2 first = ceil((lo - margin) / cell - 0.75) - vec2(2.0, 1.0);
+    vec2 last = floor((hi - margin) / cell - 0.25) + vec2(2.0, 1.0);
+    if (any(lessThan(id, first)) || any(greaterThan(id, last))) return;
+    vec2 centre = (id + 0.5) * cell + margin, uv, unused;
+    word(centre, frame, uv);
+    float inside = step(word(centre + vec2(-0.25, -0.25) * cell, frame, unused), 0.0)
+                 + step(word(centre + vec2( 0.25, -0.25) * cell, frame, unused), 0.0)
+                 + step(word(centre + vec2(-0.25,  0.25) * cell, frame, unused), 0.0)
+                 + step(word(centre + vec2( 0.25,  0.25) * cell, frame, unused), 0.0);
+    if (inside >= 2.0) {
+        int letter = 0;
+        for (int i = 1; i < $NWORD; i++) if (uv.x >= CUTS[i]) letter = i;
+        gi = WORD[letter];
+        float v = clamp((uv.y - $ROW_TOP.x) / ($ROW_TOP.y - $ROW_TOP.x), 0.0, 1.0);
+        towards_white = 0.15 + 0.55 * v;                         // white at the head, the picture's colour at the foot
+        back = c * 0.10;
+    } else {
+        gi = 0;
+        back = c * 0.04;
+    }
+}

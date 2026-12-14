@@ -1,8 +1,50 @@
 // ---- the picture as text -------------------------------------------------
-// Generated with the picture above from ascii.glsl.in. Runs on the finished,
-// full-size image: the screen is cut into character cells, and each cell gets
-// the character whose weight matches the picture there, in the picture's
-// colour.
+// Generated with the wheel above from ascii.glsl.in. The screen is a grid of
+// character cells, and almost everything about it is decided once per cell,
+// not once per pixel:
+//
+//   CELLW   nothing is drawn in it: its width IS the width of a cell, so the
+//           passes below can size themselves from the panel they find
+//   WHEEL   the picture, at $SUBX x $SUBY points in each cell (the pass above)
+//   CELLS   one texel per cell: which character, and the colour behind it
+//   INK     the colour of the strokes, at the same points as WHEEL
+//   text    the only pass that touches every pixel: three lookups and a mix
+//
+// CELLS has a blank cell all round it, for the few pixels left over at the
+// edges of a panel that is not a whole number of cells.
+
+$CELLS_PASS
+//!DESC hypr-mandala: a character for each cell
+
+$GRID
+$DECIDE
+vec4 hook() {
+    vec2 id = floor(gl_FragCoord.xy) - 1.0;
+    vec2 count = vec2(textureSize(WHEEL_raw, 0)) / SUB;
+    if (any(lessThan(id, vec2(0.0))) || any(greaterThanEqual(id, count))) return vec4(0.0);
+    int gi; float level, towards_white; vec3 c, back;
+    decide(id, count, c, level, gi, towards_white, back);
+    return vec4(back, float(gi) / 255.0);
+}
+
+$INK_PASS
+//!DESC hypr-mandala: the ink
+
+$GRID
+$DECIDE
+// Thin strokes take most of a cell's light away, so a character is drawn in
+// the picture's hue at near full strength. DETAIL lets the picture's own
+// changes within the cell show through the strokes.
+vec4 hook() {
+    vec2 at = floor(gl_FragCoord.xy);
+    vec2 id = floor(at / SUB);
+    int gi; float level, towards_white; vec3 c, back;
+    decide(id, vec2(textureSize(WHEEL_raw, 0)) / SUB, c, level, gi, towards_white, back);
+    vec3 tone = mix(c, texelFetch(WHEEL_raw, ivec2(at), 0).rgb, $DETAIL);
+    vec3 vivid = tone / max(max(tone.r, max(tone.g, tone.b)), 0.02);
+    vec3 ink = towards_white < 0.0 ? vivid * (0.70 + 0.30 * level) : mix(vec3(1.0), vivid, towards_white);
+    return vec4(ink, 1.0);
+}
 
 //!TEXTURE GLYPHS
 //!SIZE $SHEET_W $SHEET_H
@@ -11,106 +53,24 @@
 //!BORDER CLAMP
 $SHEET_HEX
 
-//!HOOK OUTPUT
+//!HOOK MAIN
 //!BIND HOOKED
+//!BIND CELLW
+//!BIND CELLS
+//!BIND INK
 //!BIND GLYPHS
-//!BIND LETTERS
-//!DESC hypr-mandala as text
+//!WIDTH OUTPUT.w
+//!HEIGHT OUTPUT.h
+//!DESC hypr-mandala: the text
 
-// positions in the glyph sheet (character code - 32)
-const int RAMP[$NRAMP] = int[$NRAMP]($RAMP);          // emptiest to fullest
-const int TYPED[$NTYPED] = int[$NTYPED]($TYPED);      // the small line
-const int WORD[$NWORD] = int[$NWORD]($WORD);          // the great word, letter by letter
-const float CUTS[$NCUTS] = float[$NCUTS]($CUTS);      // where each of its letters begins and ends
-
-// Distance to the great word's outline at a point on the screen (0..1), in
-// the picture's units: negative inside a letter. uv is where that point falls
-// in the lettering box.
-float word(vec2 pos, vec2 size, out vec2 uv) {
-    vec2 p = (pos - 0.5) * size / min(size.y, size.x * 0.5625) * 2.0 / $ZOOM;
-    uv = p / vec2($TEXT_HALF_W * 2.0, $TEXT_HALF_H * 2.0) + 0.5;
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > $ROW_TOP.y + 0.04) return 1.0;
-    return (0.5 - textureLod(LETTERS, uv, 0.0).r) * $SDF_SPAN;
-}
-
+const vec2 SUB = vec2($SUBX.0, $SUBY.0);
 vec4 hook() {
-    vec2 size = HOOKED_size;
-    vec2 px = HOOKED_pos * size;
-    // COLS across the largest 16:9 frame that fits, the frame the picture is
-    // sized to: the same characters on a 32:9 panel as on a 16:9 one.
-    float frame = min(size.y, size.x * 0.5625);
-    float cw = max(4.0, floor(frame / 0.5625 / $COLS + 0.5));      // whole pixels, so every character is alike
-    vec2 cell = vec2(cw, cw * 2.0);
-    vec2 count = floor(size / cell);
-    vec2 margin = floor((size - count * cell) * 0.5);
-    vec2 g = (px - margin) / cell;
-    vec2 id = floor(g);
-    if (id.x < 0.0 || id.y < 0.0 || id.x >= count.x || id.y >= count.y)
-        return vec4(0.0, 0.0, 0.0, 1.0);
-    vec2 f = g - id;
-
-    // what the picture is doing in this cell: four samples about its centre
-    vec2 centre = (id + 0.5) * cell + margin;
-    vec3 c = HOOKED_tex((centre + vec2(-0.25, -0.25) * cell) / size).rgb
-           + HOOKED_tex((centre + vec2( 0.25, -0.25) * cell) / size).rgb
-           + HOOKED_tex((centre + vec2(-0.25,  0.25) * cell) / size).rgb
-           + HOOKED_tex((centre + vec2( 0.25,  0.25) * cell) / size).rgb;
-    c *= 0.25;
-    float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    float level = pow(clamp(lum * $GAIN, 0.0, 1.0), 0.9);
-    int gi = RAMP[int(level * float($NRAMP - 1) + 0.5)];
-
-    // Colour: thin strokes take most of a cell's light away, so the character
-    // is drawn in the picture's hue at near full strength. DETAIL lets the
-    // picture's own pixels show through the strokes.
-    vec3 tone = mix(c, HOOKED_tex(HOOKED_pos).rgb, $DETAIL);
-    vec3 vivid = tone / max(max(tone.r, max(tone.g, tone.b)), 0.02);
-    vec3 ink_col = vivid * (0.70 + 0.30 * level);
-    vec3 back = c * $BACKGROUND;
-
-    // the small line, typed into the grid two rows under the great word
-    float row = floor((0.5 * size.y + ($WORD_FOOT - 0.5) * frame - margin.y) / cell.y) + 2.0;
-    float k = id.x - floor((count.x - float($NTYPED)) * 0.5);
-    if (id.y == row && k >= -2.0 && k < float($NTYPED) + 2.0) {
-        gi = (k >= 0.0 && k < float($NTYPED)) ? TYPED[int(k)] : 0;
-        ink_col = mix(vec3(1.0), vivid, 0.25);
-        back = c * 0.03;
-    }
-
-    // The great word is set by this pass itself, so that it stays sharp:
-    // each giant letter is built from its own small letter, and a box of
-    // cleared cells round the word keeps anything from crowding it.
-    vec2 uv, uvn;
-    float td = word(centre / size, size, uv);
-    float inside = step(word((centre + vec2(-0.25, -0.25) * cell) / size, size, uvn), 0.0)
-                 + step(word((centre + vec2( 0.25, -0.25) * cell) / size, size, uvn), 0.0)
-                 + step(word((centre + vec2(-0.25,  0.25) * cell) / size, size, uvn), 0.0)
-                 + step(word((centre + vec2( 0.25,  0.25) * cell) / size, size, uvn), 0.0);
-    if (inside >= 2.0) {
-        int letter = 0;
-        for (int i = 1; i < $NWORD; i++) if (uv.x >= CUTS[i]) letter = i;
-        gi = WORD[letter];
-        float v = clamp((uv.y - $ROW_TOP.x) / ($ROW_TOP.y - $ROW_TOP.x), 0.0, 1.0);
-        ink_col = mix(vec3(1.0), vivid, 0.15 + 0.55 * v);        // white at the head, the picture's colour at the foot
-        back = c * 0.10;
-    } else {
-        // A black box round the whole word, as the small line has: two
-        // characters clear at each end and a row above and below, so nothing
-        // shows through between the letters or inside them.
-        vec2 half_box = vec2($TEXT_HALF_W, $TEXT_HALF_H) * $ZOOM * frame;
-        vec2 lo = 0.5 * size + (vec2(CUTS[0], $ROW_TOP.x) - 0.5) * half_box;
-        vec2 hi = 0.5 * size + (vec2(CUTS[$NCUTS - 1], $ROW_TOP.y) - 0.5) * half_box;
-        // The first and last cells the letters fill: a cell is lettered when
-        // two of its four samples (a quarter in from each side) are inside.
-        vec2 first = ceil((lo - margin) / cell - 0.75) - vec2(2.0, 1.0);
-        vec2 last = floor((hi - margin) / cell - 0.25) + vec2(2.0, 1.0);
-        if (all(greaterThanEqual(id, first)) && all(lessThanEqual(id, last))) {
-            gi = 0;
-            back = c * 0.04;
-        }
-    }
-
-    vec2 guv = vec2((float(gi) + clamp(f.x, 0.03, 0.97)) / float($NGLYPH), f.y);
-    float ink = textureLod(GLYPHS, guv, 0.0).r;
-    return vec4(mix(back, ink_col, ink), 1.0);
+    vec2 cell = float(textureSize(CELLW_raw, 0).x) * vec2(1.0, 2.0);
+    vec2 grid = vec2(textureSize(CELLS_raw, 0));                     // the blank edge included
+    vec2 g = (gl_FragCoord.xy - floor((target_size - grid * cell) * 0.5)) / cell;
+    vec2 id = floor(g), f = g - id;
+    vec4 what = texelFetch(CELLS_raw, ivec2(id), 0);
+    vec3 ink = textureLod(INK_raw, (id - 1.0 + clamp(f, 0.5 / SUB, 1.0 - 0.5 / SUB)) / (grid - 2.0), 0.0).rgb;
+    float cover = textureLod(GLYPHS, vec2((floor(what.a * 255.0 + 0.5) + clamp(f.x, 0.03, 0.97)) / $NGLYPH.0, f.y), 0.0).r;
+    return vec4(mix(what.rgb, ink, cover), 1.0);
 }

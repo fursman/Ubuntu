@@ -28,10 +28,11 @@ $TEXTMODE_DEFAULT
 //!BORDER CLAMP
 $TEX_HEX
 
-//!HOOK MAIN
-//!BIND HOOKED
+$WHEEL_PASS
 //!BIND LETTERS
-//!DESC hypr-mandala
+//!DESC hypr-mandala: the wheel
+
+$WHERE
 
 #define PI  3.14159265359
 #define TAU 6.28318530718
@@ -98,11 +99,11 @@ float palace(vec2 q, float s) {
 vec4 hook() {
     float t = mod(PTS + T0, PERIOD);          // T0: where in the loop this run begins
     float ph = TAU * t / PERIOD;                         // once round per loop
-    vec2 res = HOOKED_size;
+    vec2 res = canvas_size();
     // Sized to the largest 16:9 frame that fits the screen: a wider screen
     // shows more round it, a narrower one sees all of it, smaller.
     float frame = min(res.y, res.x * 0.5625);
-    vec2 p = (HOOKED_pos - 0.5) * res / frame * 2.0;    // y down
+    vec2 p = (canvas_pos() - 0.5) * res / frame * 2.0;    // y down
     float w = 2.4 / frame;                               // a pixel, generously
 
     // The whole wheel breathes, and its space ripples a little when the piece

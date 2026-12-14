@@ -43,15 +43,15 @@ done
 if [ -z "$MODE" ]; then
     grep -q '^ASCII = True' "$HERE/mandala.py" && MODE=text || MODE=picture
 fi
-[ "$MODE" = text ] && : "${SCALE:=2}"
 
-# On battery it draws a quarter of the pixels at half the rate: the picture
-# is a little softer and the laptop stays cool for the hour it may run.
+# On battery it draws fewer frames, and the smooth picture on a smaller
+# canvas, so the laptop stays cool for the hour it may run.
 if grep -qs 0 /sys/class/power_supply/A*/online; then
-    : "${SCALE:=2}" "${FPS:=30}"
+    : "${SCALE:=2}"; MOST=20
 else
-    : "${SCALE:=1.5}" "${FPS:=60}"
+    : "${SCALE:=1.5}"; MOST=30
 fi
+SCALER=bilinear; [ "$MODE" = text ] || SCALER=catmull_rom       # as text nothing is enlarged
 
 # Which wheel: one made from a picture in images/, or with --classic (or no
 # pictures) the drawn one.
@@ -71,11 +71,26 @@ if [ "$CLASSIC" -eq 0 ]; then
     fi
 fi
 
-GLSL="$HERE/build/${PICTURE:+image-}mandala"
-[ "$MODE" = text ] && GLSL="$GLSL-ascii"
-GLSL="$GLSL.glsl"
-# What rings.py found in the picture, as the shader's parameters.
-TOLD="$HERE/build/$(basename "$PICTURE").opts"
+# The panel: its size, for how large a picture is wanted, and its refresh rate.
+read -r W H HZ < <(hyprctl monitors -j 2>/dev/null | jq -r --arg m "$MON" \
+    '[.[] | select($m == "" or .name == $m)][0] | "\(.width) \(.height) \(.refreshRate)"')
+[ -n "${HZ:-}" ] && [ "$W" != null ] || { W=2560; H=1600; HZ=60; }
+
+# A rate the panel's own is a multiple of, so every frame stays up equally
+# long: the highest that is not over 30 (or 20).
+[ -n "$FPS" ] || FPS=$(awk -v hz="$HZ" -v most="$MOST" 'BEGIN { n = int(hz / most + 0.98); printf "%.3f", hz / (n < 1 ? 1 : n) }')
+
+# What mpv is given: the wheel and the text, and with a picture the picture.
+NAME="${PICTURE:+image-}mandala"
+[ "$MODE" = text ] && NAME="$NAME-ascii"
+SIDE=0
+if [ -n "$PICTURE" ]; then
+    SIDE=$(( W < H ? W : H ))
+    [ "$MODE" = text ] && SIDE=$(( SIDE / 4 * 2 ))
+fi
+GLSL="$HERE/build/$NAME.glsl"
+TOLD="$HERE/build/$(basename "$PICTURE").opts"             # what rings.py found in the picture
+TEX="$HERE/build/$(basename "$PICTURE")-$SIDE.tex"         # and the picture at this panel's size
 stale=0
 for src in "$HERE"/mandala.py "$HERE"/rings.py "$HERE"/*.glsl.in \
     "${XDG_CONFIG_HOME:-$HOME/.config}/screensaver/words"; do
@@ -85,33 +100,38 @@ if [ ! -f "$GLSL" ] || [ "$stale" = 1 ] \
     || { [ -n "$PICTURE" ] && { [ ! -f "$TOLD" ] || [ "$PICTURE" -nt "$TOLD" ]; }; }; then
     python3 "$HERE/mandala.py" build >/dev/null || exit 1
 fi
-
-# The panel's size, for the canvas the shader draws on.
-read -r W H < <(hyprctl monitors -j 2>/dev/null | jq -r --arg m "$MON" \
-    '[.[] | select($m == "" or .name == $m)][0] | "\(.width) \(.height)"')
-[ -n "${W:-}" ] && [ "$W" != null ] || { W=2560; H=1600; }
-read -r W H < <(awk -v w="$W" -v h="$H" -v s="$SCALE" 'BEGIN { printf "%d %d", int(w / s / 2) * 2, int(h / s / 2) * 2 }')
+if [ -n "$PICTURE" ]; then
+    if [ ! -f "$TEX" ] || [ "$PICTURE" -nt "$TEX" ]; then
+        python3 "$HERE/mandala.py" texture "$PICTURE" "$SIDE" >/dev/null || exit 1
+    fi
+    WHOLE="$HERE/build/now${MON:+-$MON}.glsl"
+    cat "$GLSL" "$TEX" > "$WHOLE" || exit 1
+    GLSL="$WHOLE"
+fi
 
 PERIOD=$(sed -n 's/^PERIOD = \([0-9]*\).*/\1/p' "$HERE/mandala.py")
 [ -n "$AT" ] || AT=$(( RANDOM * 32768 + RANDOM ))
-AT=$(( ${AT%.*} % ${PERIOD:-1800} ))
+OPTS="T0=$(( ${AT%.*} % ${PERIOD:-1800} ))"
+[ "$MODE" = text ] || OPTS="$OPTS,SCALE=$SCALE"
+[ -n "$PICTURE" ] && OPTS="$OPTS,$(cat "$TOLD")"
 
-# The video the shader draws on: black, or the picture, square, in the
-# middle of black. A still picture has no clock, so it is looped as video.
-OPTS="T0=$AT"
-if [ -n "$PICTURE" ]; then
-    SIDE=$(( W < H ? W : H ))
-    FILE=${PICTURE//\\/\\\\}; FILE=${FILE//:/\\:}
-    INPUT="av://lavfi:movie='$FILE',scale=$SIDE:$SIDE:flags=lanczos,pad=$W:$H:(ow-iw)/2:(oh-ih)/2:black,format=rgb0,loop=loop=-1:size=1,fps=$FPS"
-    OPTS="$OPTS,$(cat "$TOLD")"
-else
-    INPUT="av://lavfi:color=c=black:s=${W}x${H}:r=${FPS}"
-fi
+# The Raspberry Pi's graphics (V3D): on Vulkan mpv draws in half the screen,
+# and on desktop OpenGL it leaks a file handle with every texture upload and
+# dies at the limit. On OpenGL ES it does neither.
+API=()
+grep -qsx 'DRIVER=v3d' /sys/class/drm/card*/device/uevent /sys/class/drm/renderD*/device/uevent \
+    && API=(--gpu-api=opengl --opengl-es=yes)
 
-exec mpv --no-config --really-quiet --no-audio --vo=gpu-next \
+# The film is only a clock: $FPS small black frames a second, for the shader
+# to draw on. Each is drawn once (--video-sync=audio) and stays up until the
+# next, where display-resample would draw the same frame again at every
+# refresh of the panel; and the steps between passes are kept in 8 bits a
+# colour, which is what reaches the screen.
+exec mpv --no-config --really-quiet --no-audio --vo=gpu-next "${API[@]}" \
     --wayland-app-id=screensaver --fullscreen ${MON:+--fs-screen-name="$MON"} \
     --no-osc --osd-level=0 --no-border --cursor-autohide=always --stop-screensaver=no \
     --input-default-bindings=no --input-conf="$HERE/input.conf" \
-    --video-sync=display-resample --keepaspect=no --scale=catmull_rom --dither-depth=no \
+    --video-sync=audio --keepaspect=no --scale=$SCALER --dither-depth=no \
+    --libplacebo-opts=force_low_bit_depth_fbos=yes \
     --glsl-shaders="$GLSL" --glsl-shader-opts="$OPTS" \
-    "$@" "$INPUT"
+    "$@" "av://lavfi:color=c=black:s=16x16:r=$FPS"
