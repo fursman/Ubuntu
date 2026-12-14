@@ -44,7 +44,7 @@ Three scripts live here, deliberately separate:
 | Emoji | **rofimoji** -- emoji picker that types into the focused window |
 | OSD | **SwayOSD** -- on-screen display for volume, brightness, caps lock |
 | Font | **JetBrainsMono Nerd Font** |
-| Wallpaper | **awww** -- animated wallpaper daemon; per-theme wallpapers plus the Donut collection from [desktop-assets](https://github.com/fursman/Desktop-Assets) |
+| Wallpaper | **awww** -- animated wallpaper daemon; per-theme wallpapers; Dracula's are the Donut collection from [desktop-assets](https://github.com/fursman/Desktop-Assets) |
 | Laptops | Low-battery warnings, power profile per power source, clamshell mode |
 | Auth prompts | **mate-polkit** -- polkit agent, so privilege prompts actually appear |
 | Snapshots | **Timeshift** -- rsync system snapshots for rollback |
@@ -324,9 +324,12 @@ desktop-theme sync            # fetch/update omarchy's ~23 themes (~280 MB, most
 
 A theme is an [omarchy](https://github.com/basecamp/omarchy/tree/master/themes)
 theme directory: `colors.toml` (+ optional `backgrounds/` and `icons.theme`).
-Your own go in `~/.config/desktop-theme/themes/<name>/`. Themes with
-wallpapers put the first one up when chosen, and **Super + Home / End** then
-cycles that theme's wallpapers.
+Instead of `backgrounds/` a theme may hold `backgrounds.path`, one line naming
+a folder of pictures to use as its wallpapers: Dracula names the Donut
+collection that way, and the wallpaper picker shows the Donuts with Dracula
+only. Your own go in `~/.config/desktop-theme/themes/<name>/`. A theme puts a
+wallpaper up when chosen (the one it had on show last time, whichever picture
+that was, else the first of its own), and **Super + Home / End** then cycles that theme's wallpapers.
 
 Every themed file is rendered from a template in `configs/theme/templates/`
 whose first lines name its destination (`{{! dest: ~/.config/kitty/theme.conf }}`).

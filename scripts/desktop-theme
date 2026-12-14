@@ -14,8 +14,12 @@
 A theme is a directory holding `colors.toml` in omarchy's format, so every
 omarchy theme (https://github.com/basecamp/omarchy/tree/master/themes) and the
 community ones built for it work unchanged. Optional extras in that directory:
-`backgrounds/` (wallpapers, used while the theme is on) and `icons.theme` (a
-Yaru accent such as "Yaru-purple", which also picks the GTK theme). omarchy's
+`backgrounds/` (wallpapers, used while the theme is on), or instead of it
+`backgrounds.path` (one line naming a folder of pictures to use as the theme's
+wallpapers, ~ allowed: dracula names the Donut collection that way), and
+`icons.theme` (a Yaru accent such as "Yaru-purple", which also picks the GTK
+theme). A theme comes up with the wallpaper it had on show last time, whichever
+picture that was, or the first of its own. omarchy's
 own themes no longer carry their wallpapers: `sync` fetches them from
 omarchy-themes-backgrounds into ~/.local/share/desktop-theme/omarchy-backgrounds.
 
@@ -53,6 +57,7 @@ USER_DIR = CONFIG / "desktop-theme"
 SHARE_DIR = DATA / "desktop-theme"
 STATE_DIR = STATE / "desktop-theme"
 CURRENT_FILE = STATE_DIR / "current"
+LAST_WALLPAPER_DIR = STATE_DIR / "last-wallpaper"   # one file per theme: the wallpaper it had
 OMARCHY_DIR = SHARE_DIR / "omarchy"
 OMARCHY_URL = "https://github.com/basecamp/omarchy.git"
 # Since late 2026 omarchy keeps its themes' wallpapers in a repo of their own,
@@ -206,15 +211,50 @@ def current_name():
         return DEFAULT_THEME
 
 
+def named_folder(theme_dir):
+    """The folder of pictures a theme's `backgrounds.path` names, or None."""
+    try:
+        line = (theme_dir / "backgrounds.path").read_text().strip()
+    except OSError:
+        return None
+    return Path(os.path.expanduser(line)) if line else None
+
+
 def backgrounds(theme_dir):
-    """A theme's wallpapers: its own backgrounds/, or for one of omarchy's,
-    which no longer carry theirs, the same name in omarchy's backgrounds repo."""
-    for d in (theme_dir / "backgrounds", OMARCHY_BG_DIR / theme_dir.name):
+    """A theme's wallpapers: its own backgrounds/, or the folder it names in
+    backgrounds.path, or for one of omarchy's, which no longer carry theirs,
+    the same name in omarchy's backgrounds repo."""
+    for d in (theme_dir / "backgrounds", named_folder(theme_dir), OMARCHY_BG_DIR / theme_dir.name):
         found = sorted(p for p in d.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXT) \
-            if d.is_dir() else []
+            if d is not None and d.is_dir() else []
         if found:
             return found
     return []
+
+
+def remember_wallpaper(name):
+    """On leaving theme `name`: note the wallpaper on show, its own or any
+    other picture, so that going back to the theme is going back to how the
+    desktop looked."""
+    try:
+        now = (STATE_DIR / "wallpaper").resolve(strict=True)
+    except OSError:
+        return
+    LAST_WALLPAPER_DIR.mkdir(parents=True, exist_ok=True)
+    (LAST_WALLPAPER_DIR / name).write_text(f"{now}\n")
+
+
+def wallpaper_for(name, bgs):
+    """The wallpaper a theme comes up with: the one it had on show last time
+    if that picture is still there, else the first of its own; None for a
+    theme with neither."""
+    try:
+        last = Path((LAST_WALLPAPER_DIR / name).read_text().strip())
+        if last.is_file():
+            return last
+    except OSError:
+        pass
+    return bgs[0] if bgs else None
 
 
 def icon_choice(theme_dir, mode):
@@ -426,12 +466,14 @@ def apply(name, quiet=False, reload=True):
 
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     previous = current_name()
+    if previous != name:
+        remember_wallpaper(previous)
     CURRENT_FILE.write_text(name + "\n")
 
-    # A theme with wallpapers of its own puts its first one up when chosen.
-    # Re-rendering the same theme (reapply, setup.sh) leaves the wallpaper alone.
-    bgs = backgrounds(tdir)
-    wallpaper = bgs[0] if bgs and previous != name else None
+    # A theme puts a wallpaper up when chosen: the one it had on show last
+    # time, else the first of its own. Re-rendering the same theme (reapply,
+    # setup.sh) leaves the wallpaper alone.
+    wallpaper = wallpaper_for(name, backgrounds(tdir)) if previous != name else None
     if reload:
         reload_apps(ctx, wallpaper)
     if not quiet:
@@ -597,15 +639,21 @@ def cmd_menu_themes():
 
 
 def cmd_menu_wallpapers():
-    pool = backgrounds(find_theme(current_name()))
+    cur = find_theme(current_name())
+    pool = backgrounds(cur)
+    own = {p.resolve() for p in pool}
+    # A folder of pictures that another theme names as its wallpapers is shown
+    # with that theme, not with this one.
+    theirs = {f.resolve() for d in theme_dirs().values() if d != cur and (f := named_folder(d))}
     pics = HOME / "Pictures/Wallpapers"
     if pics.is_dir():
         pool += sorted(p for p in pics.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXT
-                       and not p.name.startswith("current."))
+                       and not p.name.startswith("current.") and p.resolve() not in own
+                       and p.parent.resolve() not in theirs)
     now = (STATE_DIR / "wallpaper").resolve() if (STATE_DIR / "wallpaper").exists() else None
     for img, thumb in zip(pool, parallel(thumbnail, pool)):
         label = img.stem.replace("-", " ").replace("_", " ")
-        where = "theme" if img.parent.name == "backgrounds" else img.parent.name
+        where = "theme" if img.resolve() in own else img.parent.name
         mark = "current" if now and img.resolve() == now else where
         print(f"{label}\twallpaper-set {shlex.quote(str(img))}\t{thumb}\t{mark}")
 
