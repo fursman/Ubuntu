@@ -1,0 +1,10 @@
+[Unit]
+Description=Say when the temporary MacBook Wi-Fi workaround wants retesting or removing
+Documentation=https://github.com/fursman/Ubuntu/blob/main/macbook/README.md
+
+[Service]
+Type=exec
+ExecStart=/usr/local/sbin/macbook-wifi-iommu notify
+
+[Install]
+WantedBy=default.target

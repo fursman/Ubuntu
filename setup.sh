@@ -1009,18 +1009,20 @@ UDEVEOF
 fi
 
 # -- MacBook hardware quirks --
-# Four fixes that are right on an Apple laptop and wrong everywhere else, so
+# Five fixes that are right on an Apple laptop and wrong everywhere else, so
 # they are gated on the DMI vendor: the sound card must never be suspended
 # (closing playback freezes capture), the trackpad's keyboard has to be tagged
 # internal before palm rejection will run at all, no sleep mode on this
 # hardware resumes, so the lid does a clean shutdown and the sleep targets are
-# masked, and Bluetooth has to start after Wi-Fi's chip reset, not during it.
+# masked, Bluetooth has to start after Wi-Fi's chip reset, not during it, and
+# (temporarily, for a kernel 7.0.0-48 regression) the Wi-Fi card is taken out
+# from behind the IOMMU until `macbook-wifi-iommu test` says a kernel is fixed.
 # Evidence for each is in macbook/README.md; undo with
 # `sudo macbook/install.sh --remove`.
 if [ "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" = "Apple Inc." ]; then
     step "MacBook hardware quirks"
     if sudo "$SCRIPT_DIR/macbook/install.sh" --system; then
-        success "MacBook quirks applied (reboot for the lid and Bluetooth changes to take effect)"
+        success "MacBook quirks applied (reboot for the lid, Bluetooth and Wi-Fi changes to take effect)"
     else
         warn "MacBook quirks failed; run macbook/install.sh by hand"
     fi

@@ -1,0 +1,194 @@
+#!/bin/bash
+# macbook-wifi-iommu -- TEMPORARY workaround for a kernel regression: let the
+# Broadcom Wi-Fi card reach memory directly instead of through the IOMMU.
+#
+# Ubuntu kernel 7.0.0-48 broke Wi-Fi on the BCM4350 (14e4:43a3). The card
+# associates, the IOMMU refuses three of its reads ("DMAR: [DMA Read] Request
+# device [02:00.0] ... PTE Read access is not set"), and the card's firmware
+# never answers again that boot. 7.0.0-44 has no such faults. Putting only
+# this card's IOMMU group in "identity" mode avoids it. Evidence in
+# macbook/README.md.
+#
+# This is meant to be REMOVED once a kernel is fixed. It knows which kernels
+# it was tested on, says so in the journal and on the desktop when it meets
+# one it was not, and `test` gives the verdict for the running kernel.
+#
+#   macbook-wifi-iommu           boot: switch the card over before its driver loads
+#   macbook-wifi-iommu status    what this kernel needs, and the card's state now
+#   macbook-wifi-iommu verdict   needed | not-needed | untested | absent
+#   macbook-wifi-iommu test      (root) run the card without the workaround
+#                                and record whether this kernel still needs it;
+#                                Wi-Fi drops for up to a minute
+#   macbook-wifi-iommu notify    desktop notice unless the verdict is "needed"
+set -u
+
+CARD_ID="0x14e4 0x43a3"                    # BCM4350, the only chip this was seen on
+DRV=/sys/bus/pci/drivers/brcmfmac
+STATE=/var/lib/macbook-wifi-iommu/kernels  # lines: <kernel> <needed|not-needed> <date>
+# What was measured on the machine this was written for (2026-12-19).
+BASELINE="7.0.0-44-generic not-needed
+7.0.0-48-generic needed"
+REMOVE_HINT="sudo ~/Ubuntu/macbook/install.sh --system --remove --wifi"
+KERNEL=$(uname -r)
+
+card() { # PCI address of the card, e.g. 0000:02:00.0
+    local d
+    for d in /sys/bus/pci/devices/*; do
+        [ "$(cat "$d/vendor" 2>/dev/null) $(cat "$d/device" 2>/dev/null)" = "$CARD_ID" ] \
+            && { basename "$d"; return 0; }
+    done
+    return 1
+}
+group_type() { echo "/sys/bus/pci/devices/$1/iommu_group/type"; }
+bound()  { [ -e "$DRV/$1" ]; }
+iface()  { ls "/sys/bus/pci/devices/$1/net" 2>/dev/null | head -n 1; }
+
+# A test on this machine outranks the baseline; the newest line wins.
+verdict() {
+    card >/dev/null || { echo absent; return; }
+    local v
+    v=$( { echo "$BASELINE"; cat "$STATE" 2>/dev/null; } \
+        | awk -v k="$KERNEL" '$1==k {v=$2} END {print v}')
+    echo "${v:-untested}"
+}
+
+faults() { # <since>: IOMMU faults the kernel logged against the card
+    journalctl -k -b -o cat --since "$2" 2>/dev/null \
+        | grep -c "DMAR: \[DMA.*Request device \[${1#*:}\]"
+}
+
+# Changing a group's type is only allowed while no driver holds its devices.
+switch() { # <card> <identity|auto>
+    local dev=$1 want=$2 type was_bound=0
+    type=$(group_type "$dev")
+    if bound "$dev"; then
+        was_bound=1
+        echo "$dev" > "$DRV/unbind" || return 1
+        sleep 2
+    fi
+    echo "$want" > "$type" || { [ $was_bound = 1 ] && echo "$dev" > "$DRV/bind"; return 1; }
+    [ $was_bound = 1 ] && { echo "$dev" > "$DRV/bind" || return 1; }
+    return 0
+}
+
+only_one_in_group() {
+    [ "$(ls "/sys/bus/pci/devices/$1/iommu_group/devices" | wc -l)" = 1 ]
+}
+
+apply() {
+    local dev v cur
+    dev=$(card) || { echo "no BCM4350 Wi-Fi card on this machine; nothing to do"; exit 0; }
+    [ -e "$(group_type "$dev")" ] || { echo "$dev is not behind an IOMMU; nothing to do"; exit 0; }
+    v=$(verdict)
+    if [ "$v" = not-needed ]; then
+        echo "<4>kernel $KERNEL does not need the Wi-Fi IOMMU workaround; leaving $dev alone. Remove it: $REMOVE_HINT"
+        exit 0
+    fi
+    only_one_in_group "$dev" || { echo "<3>$dev shares its IOMMU group with other devices; not touching it" ; exit 1; }
+    cur=$(cat "$(group_type "$dev")")
+    if [ "$cur" = identity ]; then
+        echo "$dev already has direct memory access"
+    elif bound "$dev"; then
+        switch "$dev" identity || { echo "<3>could not switch $dev to identity"; exit 1; }
+        echo "$dev switched to direct memory access; its driver was already loaded and was restarted"
+    else
+        switch "$dev" identity || { echo "<3>could not switch $dev to identity"; exit 1; }
+        echo "$dev switched to direct memory access before its driver loaded"
+    fi
+    if [ "$v" = untested ]; then
+        echo "<4>kernel $KERNEL has not been tested without this workaround. It may no longer be needed: run 'sudo macbook-wifi-iommu test'"
+    fi
+}
+
+status() {
+    local dev v
+    v=$(verdict)
+    case "$v" in
+        absent)     echo "no BCM4350 Wi-Fi card on this machine"; return ;;
+        needed)     echo "kernel $KERNEL: workaround needed (tested)" ;;
+        not-needed) echo "kernel $KERNEL: workaround NOT needed (tested). Remove it: $REMOVE_HINT" ;;
+        untested)   echo "kernel $KERNEL: not tested without the workaround. Run: sudo macbook-wifi-iommu test" ;;
+    esac
+    dev=$(card)
+    echo "card $dev: IOMMU group type $(cat "$(group_type "$dev")" 2>/dev/null || echo none)," \
+         "driver $(bound "$dev" && echo bound || echo not bound)," \
+         "$(faults "$dev" "-10y") IOMMU fault(s) this boot"
+}
+
+record() { # <needed|not-needed>
+    mkdir -p "$(dirname "$STATE")"
+    echo "$KERNEL $1 $(date -I)" >> "$STATE"
+}
+
+# Run the card the way the kernel would without us and watch what happens.
+# On a broken kernel the faults come within two seconds of associating.
+trial() {
+    local dev since net i f
+    [ "$EUID" -eq 0 ] || { echo "test needs root: sudo macbook-wifi-iommu test" >&2; exit 1; }
+    dev=$(card) || { echo "no BCM4350 Wi-Fi card on this machine"; exit 0; }
+    [ -e "$(group_type "$dev")" ] || { echo "$dev is not behind an IOMMU; nothing to test"; exit 0; }
+    only_one_in_group "$dev" || { echo "$dev shares its IOMMU group; not touching it" >&2; exit 1; }
+
+    since=$(date '+%Y-%m-%d %H:%M:%S')
+    echo "kernel $KERNEL: putting $dev back behind the IOMMU and waiting for Wi-Fi to connect..."
+    bound "$dev" || echo "$dev" > "$DRV/bind" 2>/dev/null
+    switch "$dev" auto || { echo "could not switch $dev back; nothing changed" >&2; exit 1; }
+
+    for ((i = 0; i < 60; i++)); do
+        sleep 1
+        f=$(faults "$dev" "$since")
+        [ "$f" -gt 0 ] && break
+        net=$(iface "$dev")
+        [ -n "$net" ] && [ "$(cat "/sys/class/net/$net/operstate" 2>/dev/null)" = up ] && break
+    done
+    # Connected is not yet proof: give it traffic and a little time.
+    if [ "$f" = 0 ] && [ -n "${net:-}" ] && [ "$(cat "/sys/class/net/$net/operstate")" = up ]; then
+        gw=$(ip -4 route show dev "$net" default 2>/dev/null | awk '{print $3; exit}')
+        [ -n "$gw" ] || { sleep 8; gw=$(ip -4 route show dev "$net" default 2>/dev/null | awk '{print $3; exit}'); }
+        [ -n "$gw" ] && ping -I "$net" -c 20 -i 1 -q "$gw" >/dev/null 2>&1 || sleep 20
+        f=$(faults "$dev" "$since")
+        if [ "$f" = 0 ]; then
+            record not-needed
+            echo "RESULT: Wi-Fi works on kernel $KERNEL without the workaround. It can go:"
+            echo "    $REMOVE_HINT"
+            exit 0
+        fi
+    fi
+    # Either way from here the workaround goes back on.
+    switch "$dev" identity || { echo "could not restore direct memory access; reboot to recover" >&2; exit 1; }
+    if [ "$f" -gt 0 ]; then
+        record needed
+        echo "RESULT: kernel $KERNEL still needs the workaround ($f IOMMU fault(s)). Restored; Wi-Fi reconnects in a few seconds."
+        exit 0
+    fi
+    echo "RESULT: inconclusive -- Wi-Fi never connected (no known network in range?). Workaround restored, nothing recorded."
+    exit 2
+}
+
+# From the user's session at login. Waits for a notification daemon rather
+# than letting D-Bus start the wrong one.
+notify() {
+    local v i
+    v=$(verdict)
+    case "$v" in
+        untested)   set -- "Wi-Fi workaround: new kernel $KERNEL" \
+                        "Not yet tested without it, and it may no longer be needed. Run: sudo macbook-wifi-iommu test" ;;
+        not-needed) set -- "Wi-Fi workaround no longer needed" \
+                        "Kernel $KERNEL works without it. Remove: $REMOVE_HINT" ;;
+        *)          exit 0 ;;
+    esac
+    for ((i = 0; i < 120; i++)); do
+        busctl --user list --acquired 2>/dev/null | grep -q '^org.freedesktop.Notifications ' && break
+        sleep 1
+    done
+    notify-send -u critical -a "MacBook quirks" "$1" "$2"
+}
+
+case "${1:-}" in
+    "")      apply ;;
+    status)  status ;;
+    verdict) verdict ;;
+    test)    trial ;;
+    notify)  notify ;;
+    *)       sed -n '16,22p' "$0"; exit 2 ;;
+esac

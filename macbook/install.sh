@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# MacBook Pro hardware quirks. Four independent fixes, see README.md for the
+# MacBook Pro hardware quirks. Five independent fixes, see README.md for the
 # evidence behind each:
 #
 #   audio  Cirrus CS8409 codec: never let PipeWire suspend the analog device,
@@ -15,14 +15,18 @@
 #          inside Bluetooth's power-up, Bluetooth is gone until a reboot. Wi-Fi
 #          loads first, and a boot-time check restarts Bluetooth if it still
 #          got no answer.
+#   wifi   TEMPORARY, for a kernel regression: Ubuntu kernel 7.0.0-48 lets the
+#          IOMMU refuse the Broadcom Wi-Fi card's reads, which hangs the card
+#          for the rest of the boot. The card gets direct memory access until
+#          a kernel is fixed; `sudo macbook-wifi-iommu test` says when that is.
 #
 # Only the audio fix can be per-user. libinput reads exactly one local file and
 # systemd and modprobe config are system-wide, so the others always need root.
 #
 #     ./install.sh                 audio fix for this user (~/.config/wireplumber)
-#     sudo ./install.sh --system   all four, system-wide
+#     sudo ./install.sh --system   all five, system-wide
 #     ./install.sh --remove        undo (same scope rules)
-#     --audio / --input / --power / --bluetooth   do only the named ones
+#     --audio / --input / --power / --bluetooth / --wifi   do only the named ones
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -33,7 +37,7 @@ MARK_BEGIN="# >>> fursman/Ubuntu macbook: applespi keyboard integration >>>"
 MARK_END="# <<< fursman/Ubuntu macbook: applespi keyboard integration <<<"
 
 SCOPE=user; REMOVE=0; PICKED=0
-DO_AUDIO=0; DO_INPUT=0; DO_POWER=0; DO_BLUETOOTH=0
+DO_AUDIO=0; DO_INPUT=0; DO_POWER=0; DO_BLUETOOTH=0; DO_WIFI=0
 for a in "$@"; do
   case "$a" in
     --system) SCOPE=system ;;
@@ -43,12 +47,13 @@ for a in "$@"; do
     --input)  DO_INPUT=1; PICKED=1 ;;
     --power)  DO_POWER=1; PICKED=1 ;;
     --bluetooth) DO_BLUETOOTH=1; PICKED=1 ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    --wifi)   DO_WIFI=1; PICKED=1 ;;
+    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
 # Naming none of them means all of them.
-if [ "$PICKED" = 0 ]; then DO_AUDIO=1; DO_INPUT=1; DO_POWER=1; DO_BLUETOOTH=1; fi
+if [ "$PICKED" = 0 ]; then DO_AUDIO=1; DO_INPUT=1; DO_POWER=1; DO_BLUETOOTH=1; DO_WIFI=1; fi
 
 if [ "$SCOPE" = system ]; then
   [ "$EUID" -eq 0 ] || { echo "--system needs root: sudo ./install.sh --system" >&2; exit 1; }
@@ -255,8 +260,52 @@ bluetooth() {
   echo ">> takes effect from the next boot"
 }
 
+# ----------------------------------------------------------------- wifi ----
+# TEMPORARY. Exists for one kernel regression and is meant to be removed:
+# `macbook-wifi-iommu status` says whether the running kernel still needs it.
+WIFI_SCRIPT=/usr/local/sbin/macbook-wifi-iommu
+WIFI_UNIT=macbook-wifi-iommu.service
+WIFI_NOTICE=macbook-wifi-iommu-notice.service
+WIFI_STATE=/var/lib/macbook-wifi-iommu
+
+wifi() {
+  if [ "$EUID" -ne 0 ]; then
+    echo "!! the wifi fix needs root (it changes the card's IOMMU mode at boot)"
+    echo "   run: sudo $0 --system --wifi"
+    return 0
+  fi
+
+  if [ "$REMOVE" = 1 ]; then
+    systemctl disable "$WIFI_UNIT" >/dev/null 2>&1 || true
+    systemctl --global disable "$WIFI_NOTICE" >/dev/null 2>&1 || true
+    rm -f "$WIFI_SCRIPT" "/etc/systemd/system/$WIFI_UNIT" "/etc/systemd/user/$WIFI_NOTICE"
+    rm -rf "$WIFI_STATE"
+    systemctl daemon-reload
+    echo ">> removed the Wi-Fi IOMMU workaround, its units and its test record"
+    echo ">> the card goes back behind the IOMMU at the next boot"
+    return 0
+  fi
+
+  if ! grep -qs '^0x43a3$' /sys/bus/pci/devices/*/device; then
+    echo "!! no BCM4350 Wi-Fi card here; installing anyway (the script does nothing without one)"
+  fi
+  install -m 0755 "$DIR/wifi/macbook-wifi-iommu" "$WIFI_SCRIPT"
+  install -m 0644 "$DIR/wifi/$WIFI_UNIT" "/etc/systemd/system/$WIFI_UNIT"
+  install -d -m 0755 /etc/systemd/user
+  install -m 0644 "$DIR/wifi/$WIFI_NOTICE" "/etc/systemd/user/$WIFI_NOTICE"
+  systemctl daemon-reload
+  systemctl enable "$WIFI_UNIT" >/dev/null 2>&1
+  systemctl --global enable "$WIFI_NOTICE" >/dev/null 2>&1
+  # The unit only gets its turn before the driver at boot. Run the script now
+  # as well, so a card that is already hung does not wait for a reboot; this
+  # restarts the Wi-Fi driver unless the card is already switched over.
+  "$WIFI_SCRIPT" | sed 's/^<[0-9]>//; s/^/>> /' || true
+  echo ">> installed the Wi-Fi IOMMU workaround (temporary): $("$WIFI_SCRIPT" status | sed -n 1p)"
+}
+
 [ "$DO_AUDIO" = 1 ] && audio
 [ "$DO_INPUT" = 1 ] && input
 [ "$DO_POWER" = 1 ] && power
 [ "$DO_BLUETOOTH" = 1 ] && bluetooth
+[ "$DO_WIFI" = 1 ] && wifi
 exit 0

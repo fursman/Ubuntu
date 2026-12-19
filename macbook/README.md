@@ -1,26 +1,29 @@
 # MacBook Pro -- the quirks this machine needs
 
-Four small, hardware-specific fixes for a MacBook Pro running Ubuntu. They are
+Five small, hardware-specific fixes for a MacBook Pro running Ubuntu. They are
 independent, all are inert on other hardware, and the first two are here for the
-same reason: the symptom looked nothing like the cause.
+same reason: the symptom looked nothing like the cause. The fifth is
+**temporary** -- a workaround for one kernel regression, built to say when it
+can be removed.
 
 Tested on a **MacBookPro14,1** (2017 13-inch, Kaby Lake), but none is tied to
 that model -- one matches on an audio codec id, one on an input device name,
-and the Bluetooth one on the driver the controller is bound to.
+the Bluetooth one on the driver the controller is bound to, and the Wi-Fi one
+on the card's PCI id.
 
 ```bash
 ./install.sh                        # audio fix, this user only, no sudo
-sudo ./install.sh --system          # all four, system-wide
+sudo ./install.sh --system          # all five, system-wide
 sudo ./install.sh --system --remove # undo
-sudo ./install.sh --system --power  # only the named ones (--audio --input --power --bluetooth)
+sudo ./install.sh --system --power  # only the named ones (--audio --input --power --bluetooth --wifi)
 ```
 
-The top-level `setup.sh` runs all four on its own when the DMI vendor is
+The top-level `setup.sh` runs all five on its own when the DMI vendor is
 `Apple Inc.`, so a fresh install needs no extra step.
 
 Only the audio fix can be per-user. libinput reads exactly one local file,
 `/etc/libinput/local-overrides.quirks`, and systemd and modprobe configuration
-are system-wide, so the other three always need root.
+are system-wide, so the other four always need root.
 
 ---
 
@@ -356,6 +359,92 @@ journalctl -b -u macbook-bluetooth-retry           # what it did this boot
 
 Over the following boots, `journalctl -k -b | grep 'Reset failed'` should stay
 empty; if the retry ever had to step in, its journal says so.
+
+---
+
+# 5. Wi-Fi dead after a kernel update (temporary)
+
+> **This one is a workaround, not a fix, and it is meant to be removed.** It
+> exists for a regression in Ubuntu kernel 7.0.0-48. See "Knowing when to
+> remove it" below.
+
+After `apt full-upgrade` on 2026-12-14 took the kernel from 7.0.0-44 to
+7.0.0-48, Wi-Fi never connected again. The card is listed, the driver loads,
+the network is found, and the connection attempt times out -- "association
+took too long" -- on every boot.
+
+## Why
+
+The card (BCM4350, `14e4:43a3`, driver `brcmfmac`) gets as far as associating.
+Within the same second the IOMMU refuses three of its reads, and its firmware
+never answers another command that boot:
+
+```
+wpa_supplicant: wlp2s0: Associated with 8e:c1:f0:45:52:8a
+DMAR: [DMA Read NO_PASID] Request device [02:00.0] fault addr 0xfff6f000 [fault reason 0x06] PTE Read access is not set
+DMAR: [DMA Read NO_PASID] Request device [02:00.0] fault addr 0xfff6c000 [fault reason 0x06] PTE Read access is not set
+DMAR: [DMA Read NO_PASID] Request device [02:00.0] fault addr 0xfff6b000 [fault reason 0x06] PTE Read access is not set
+ieee80211 phy0: brcmf_msgbuf_query_dcmd: Timeout on response for query command
+ieee80211 phy0: brcmf_msgbuf_tx_ioctl: Failed to reserve space in commonring
+```
+
+| Kernel | Boots | Boots with these faults | Wi-Fi connected |
+|---|---|---|---|
+| 7.0.0-44 | 8 | 0 | every boot |
+| 7.0.0-48 | 3 | 3 | never |
+
+Taking the IOMMU out of the path for this one card ended it, and putting it
+back brought the fault back within seconds on the same boot -- that is what
+`macbook-wifi-iommu test` does. So the trigger is known.
+Which change between -44 and -48 causes it is not: no bug report was found
+when this was written, and nobody here has bisected it.
+
+## The workaround
+
+[`wifi/macbook-wifi-iommu`](wifi/macbook-wifi-iommu) sets the card's IOMMU
+group to `identity` (direct memory access) through
+`/sys/kernel/iommu_groups/<n>/type`. The kernel only allows that while no
+driver holds the card, so the unit runs before udev loads `brcmfmac`; if the
+driver is already there -- as when you install this on a running machine -- it
+unbinds, switches and binds again, which also revives a card that has hung.
+
+Only this card is affected; every other device stays behind the IOMMU. The
+cost is that the Wi-Fi chip is trusted with memory the way it would be with
+`intel_iommu=off`, which is the reason not to keep this longer than needed.
+It refuses to act if the card shares its IOMMU group with anything else.
+
+## Knowing when to remove it
+
+The script keeps a record of which kernels have been tried without it
+(`/var/lib/macbook-wifi-iommu/kernels`, on top of the two measured above).
+
+- **On a kernel it has no record for**, it still applies the workaround, logs
+  a warning, and a desktop notification at login says the kernel is untested.
+- **`sudo macbook-wifi-iommu test`** then settles it: the card goes back
+  behind the IOMMU, and the script waits for it to connect and pass traffic.
+  Faults mean *still needed* -- the workaround goes back on and Wi-Fi returns
+  in a few seconds. A clean connection means *not needed*. Either way the
+  answer is recorded for that kernel. Wi-Fi drops for up to a minute, and it
+  needs a known network in range; without one the result is "inconclusive"
+  and nothing is recorded.
+- **Once a kernel is recorded as not needing it**, the boot unit leaves the
+  card alone and the notification changes to "no longer needed" at every
+  login until you run:
+
+```bash
+sudo ./install.sh --system --remove --wifi
+```
+
+When that day comes, also delete this section, the `wifi/` directory and the
+`wifi` function in `install.sh`.
+
+## Verifying
+
+```bash
+/usr/local/sbin/macbook-wifi-iommu status    # verdict for this kernel, card state, fault count
+journalctl -b -u macbook-wifi-iommu          # what it did this boot
+journalctl -k -b | grep 'DMAR.*02:00.0'      # should be empty
+```
 
 ---
 

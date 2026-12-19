@@ -1,0 +1,17 @@
+[Unit]
+Description=TEMPORARY: direct memory access for MacBook Wi-Fi (kernel 7.0.0-48 IOMMU regression)
+Documentation=https://github.com/fursman/Ubuntu/blob/main/macbook/README.md
+# The IOMMU mode can only change while no driver holds the card, and the
+# driver arrives when udev replays the hardware events. So: before that.
+DefaultDependencies=no
+After=systemd-journald.socket
+Before=systemd-udev-trigger.service sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/macbook-wifi-iommu
+
+[Install]
+WantedBy=sysinit.target
