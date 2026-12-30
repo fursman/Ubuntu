@@ -382,7 +382,7 @@ The status bar shows (left to right):
 
 - **Left**: voice assistant, workspace icons (10 persistent), taskbar
 - **Center**: Active window title
-- **Right**: recording pill, caps-sudo, tray, night light / stay awake / updates
+- **Right**: recording pill, caps-sudo, local model dots, tray, night light / stay awake / updates
   (only when relevant), network (with live bandwidth), bluetooth, disk, memory,
   CPU, temperature, audio, microphone, backlight, battery, power profile,
   weather, date (hover: month calendar), time, media player, notifications
@@ -395,7 +395,13 @@ The status bar shows (left to right):
 - Audio -> pavucontrol; right-click -> mute. Microphone -> mute; scroll -> level
 - Power profile -> cycle; weather -> full forecast; updates -> Update page
 - Recording pill -> stop recording
+- Model dot -> stop that model server and free its GPU; click again to start it
 - Notification icon -> quick settings; right-click -> do not disturb
+
+The model dots come from `~/.config/gpu-services.conf`, one server per line
+(`name|systemd user unit|port|GPU index|label|GPU's name`). `setup.sh` creates it
+when a local model's unit is installed and never rewrites it. The bar shows the
+first two rows; with no file it shows nothing.
 
 Weather comes from wttr.in, which guesses the place from your IP. Pin one with
 `WEATHER_LOCATION=Vancouver` in `~/.config/desktop/env`.
@@ -463,6 +469,7 @@ Weather comes from wttr.in, which guesses the place from your IP. Pin one with
     ├── lid-switch               # Clamshell mode
     ├── wallpaper-set            # Set + remember the wallpaper
     ├── bar-status               # Waybar: date + calendar, weather, updates
+    ├── gpu-service              # Waybar: a dot per local model server, click to stop/start it
     ├── emoji-picker, reminder, webapp-install, wifi-qr, launch-tui
     ├── fleet-passwd             # Change the password on every machine on the LAN at once, over SSH (run on assistant)
     ├── lock-screen

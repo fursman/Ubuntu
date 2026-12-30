@@ -536,6 +536,36 @@ WBEOF
     info "-> ~/.config/waybar/config.jsonc (created)"
 fi
 
+# The bar's model dots (gpu-service) read this machine's servers from a file.
+# Seeded when a local model's unit is installed, never rewritten.
+GPU_SERVICES="$HOME/.config/gpu-services.conf"
+if [ -f "$GPU_SERVICES" ]; then
+    info "-> ~/.config/gpu-services.conf (kept, not overwritten)"
+else
+    MODEL_UNIT=$(sed -n 's/^VOICE_ASSISTANT_LOCAL_UNIT=//p' "$HOME/.config/voice-assistant/env" 2>/dev/null | tail -1 || true)
+    MODEL_UNIT="${MODEL_UNIT:-qwen38.service}"
+    MODEL_FILE="$HOME/.config/systemd/user/$MODEL_UNIT"
+    if [ -f "$MODEL_FILE" ]; then
+        MODEL_NAME="${MODEL_UNIT%.service}"
+        MODEL_PORT=$(grep -oE -- '--port[ =][0-9]+' "$MODEL_FILE" | grep -oE '[0-9]+' | tail -1 || true)
+        MODEL_PORT="${MODEL_PORT:-8081}"   # what voice-llm and llm-serve use
+        # The largest card is the one a model is put on.
+        MODEL_GPU=""
+        if SMI=$(nvidia-smi --query-gpu=memory.total,index,name --format=csv,noheader,nounits 2>/dev/null); then
+            MODEL_GPU=$(sort -t, -k1 -nr <<<"$SMI" | awk -F', ' 'NR==1 {gsub(/NVIDIA |GeForce | Laptop GPU/, "", $3); print $2 "|" $3}')
+        fi
+        {
+            echo "# name|systemd user unit|port of its /health|GPU index|label on the bar|GPU's name"
+            if [ -n "$MODEL_GPU" ]; then
+                echo "$MODEL_NAME|$MODEL_UNIT|$MODEL_PORT|${MODEL_GPU%%|*}|${MODEL_NAME^}|${MODEL_GPU#*|}"
+            else
+                echo "$MODEL_NAME|$MODEL_UNIT|$MODEL_PORT||${MODEL_NAME^}|GPU"
+            fi
+        } > "$GPU_SERVICES"
+        info "-> ~/.config/gpu-services.conf (created: a dot for $MODEL_NAME on the bar)"
+    fi
+fi
+
 # Hyprland toggles (hypr-toggle copies one into ~/.local/state to switch it on).
 mkdir -p "$HOME/.config/hypr/toggles"
 cp "$SCRIPT_DIR"/configs/hypr/toggles/*.lua "$HOME/.config/hypr/toggles/"

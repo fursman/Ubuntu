@@ -1,0 +1,95 @@
+#!/bin/bash
+# gpu-service: the model servers on this machine, as waybar indicators you can click.
+#
+#   gpu-service status NAME    one line of JSON for a waybar custom module
+#   gpu-service toggle NAME    stop it if it is running (frees its GPU), start it if not
+#   gpu-service list           the names it knows
+#
+# NAME is a name from the file below, or a row number: the shared bar has two slots,
+# custom/model#1 and #2, which show rows 1 and 2 and are invisible when there is no row.
+#
+# What it knows is in ~/.config/gpu-services.conf, one server per line:
+#   name|systemd user unit|port of its /health|GPU index|label on the bar|GPU's name
+# Colours come from the desktop theme's palette (waybar's palette.css), so the dots follow
+# the theme: green = answering, orange = starting or loading, grey = off, red = failed.
+CONF="${GPU_SERVICES_CONF:-$HOME/.config/gpu-services.conf}"
+PALETTE="$HOME/.config/waybar/palette.css"
+SIGNAL=9            # waybar modules use "signal": 9; a toggle refreshes them at once
+
+rows() { grep -vE '^[[:space:]]*(#|$)' "$CONF" 2>/dev/null; }
+row() {
+    local r; r=$(rows | awk -F'|' -v n="$1" '$1 == n' | head -1)
+    [ -z "$r" ] && [[ $1 =~ ^[1-9][0-9]*$ ]] && r=$(rows | sed -n "${1}p")
+    echo "$r"
+}
+colour() { local c; c=$(sed -nE "s/^@define-color[[:space:]]+$1[[:space:]]+(#[0-9a-fA-F]{6}).*/\1/p" "$PALETTE" 2>/dev/null | head -1); echo "${c:-$2}"; }
+esc() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+
+state() {   # ready | loading | starting | stopping | failed | off
+    local unit=$1 port=$2 s
+    s=$(systemctl --user is-active "$unit" 2>/dev/null)
+    case "$s" in
+        active)
+            if [ -n "$port" ] && [ "$(curl -s -m 1 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/health" 2>/dev/null)" != "200" ]; then echo loading; else echo ready; fi ;;
+        activating) echo starting ;;
+        deactivating) echo stopping ;;
+        failed) echo failed ;;
+        *) echo off ;;
+    esac
+}
+
+cmd=$1; name=$2
+case "$cmd" in
+list) rows | cut -d'|' -f1 ;;
+status)
+    IFS='|' read -r _ unit port gpu label gpuname <<<"$(row "$name")"
+    if [ -z "$unit" ]; then echo '{"text": "", "tooltip": "gpu-service: unknown name", "class": "off"}'; exit 0; fi
+    st=$(state "$unit" "$port")
+    case "$st" in
+        ready)    dot="●"; col=$(colour green "#50fa7b");  say="answering on port $port"; click="Click to stop it and free the $gpuname." ;;
+        loading)  dot="◐"; col=$(colour orange "#ffb86c"); say="running, model still loading"; click="Click to stop it and free the $gpuname." ;;
+        starting) dot="◐"; col=$(colour orange "#ffb86c"); say="starting"; click="Click to stop it." ;;
+        stopping) dot="◐"; col=$(colour orange "#ffb86c"); say="stopping"; click="" ;;
+        failed)   dot="✖"; col=$(colour red "#ff5555");    say="failed (journalctl --user -u $unit)"; click="Click to start it again." ;;
+        *)        dot="○"; col=$(colour muted "#6c7086");  say="off, the $gpuname is free"; click="Click to start it." ;;
+    esac
+    mem=""
+    # nvidia-smi prints its errors on stdout (a driver upgraded but not yet rebooted into),
+    # so only a success is read.
+    if [ -n "$gpu" ] && smi=$(nvidia-smi -i "$gpu" --query-gpu=memory.used,memory.total,utilization.gpu --format=csv,noheader,nounits 2>/dev/null); then
+        mem=$(awk -F', ' '{printf "%s: %.1f of %.0f GB in use, %s%% busy", g, $1/1024, $2/1024, $3}' g="$gpuname" <<<"$smi")
+    fi
+    text="<span color=\"$col\">$dot</span> $(printf '%s' "$label" | esc)"
+    tip="$(printf '%s' "$label ($unit): $say" | esc)"
+    [ -n "$mem" ] && tip="$tip\n$(printf '%s' "$mem" | esc)"
+    [ -n "$click" ] && tip="$tip\n$(printf '%s' "$click" | esc)"
+    printf '{"text": "%s", "tooltip": "%s", "class": "%s"}\n' "$(printf '%s' "$text" | sed 's/"/\\"/g')" "$(printf '%s' "$tip" | sed 's/"/\\"/g')" "$st"
+    ;;
+toggle)
+    IFS='|' read -r _ unit port gpu label gpuname <<<"$(row "$name")"
+    [ -n "$unit" ] || { echo "gpu-service: unknown name '$name'" >&2; exit 2; }
+    st=$(state "$unit" "$port")
+    case "$st" in
+        ready|loading|starting)
+            notify-send -a "Model servers" "$label: stopping" "Freeing the $gpuname. Click the indicator again to bring it back." 2>/dev/null
+            systemctl --user stop "$unit"; rc=$? ;;
+        stopping) rc=0 ;;
+        *)
+            systemctl --user reset-failed "$unit" 2>/dev/null
+            notify-send -a "Model servers" "$label: starting" "Loading onto the $gpuname; the dot turns green when it answers." 2>/dev/null
+            systemctl --user start --no-block "$unit"; rc=$?
+            sleep 1; pkill -RTMIN+$SIGNAL -x waybar 2>/dev/null
+            while [ "$(systemctl --user is-active "$unit")" = activating ]; do sleep 1; done
+            # A unit's ExecCondition can decline the start (card busy, driver out of step),
+            # which leaves it off rather than failed: say why, or the click looks ignored.
+            if [ "$(systemctl --user is-active "$unit")" != active ]; then
+                why=$(journalctl --user -u "$unit" -n 20 -o cat --no-pager 2>/dev/null | grep '^skip:' | tail -1)
+                notify-send -a "Model servers" "$label did not start" "${why:-See journalctl --user -u $unit}" 2>/dev/null
+                rc=1
+            fi ;;
+    esac
+    pkill -RTMIN+$SIGNAL -x waybar 2>/dev/null
+    exit $rc
+    ;;
+*) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
